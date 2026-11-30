@@ -1,0 +1,6 @@
+[pipeline]
+operation = "upper"
+prefix = "item:"
+skip_blank = true
+max_line_length = 4096
+max_records = 10000

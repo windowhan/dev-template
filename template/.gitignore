@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+*.local.toml
+*.local.json
+.runtime/
+.omx/
+.DS_Store
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+target/

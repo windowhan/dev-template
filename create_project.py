@@ -16,6 +16,8 @@ IGNORE = shutil.ignore_patterns(
 def exclude_local_files(directory: str, names: list[str]) -> set[str]:
     ignored = IGNORE(directory, names)
     ignored.discard(".env.example")
+    if "var" in names and (Path(directory) / "var").is_dir():
+        ignored.add("var")
     ignored.update(name for name in names if (Path(directory) / name).is_symlink())
     return ignored
 

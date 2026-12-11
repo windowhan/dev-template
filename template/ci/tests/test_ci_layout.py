@@ -31,6 +31,20 @@ class CiLayoutTest(unittest.TestCase):
     def test_accepts_shared_entrypoint_layout(self):
         self.assertEqual(check_ci_layout(self.root)["workflows"], 1)
 
+    def test_accepts_separate_release_workflow(self):
+        (self.root / ".github/workflows/release.yml").write_text(
+            "on: workflow_dispatch\njobs:\n  release:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - run: echo release\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(check_ci_layout(self.root)["workflows"], 2)
+
+    def test_requires_quality_yml_even_if_another_workflow_runs_checks(self):
+        quality = self.root / ".github/workflows/quality.yml"
+        quality.rename(quality.with_name("release.yml"))
+        with self.assertRaisesRegex(ValueError, r"\.github/workflows/quality\.yml"):
+            check_ci_layout(self.root)
+
     def test_rejects_unlisted_ci_file_and_divergent_workflow(self):
         (self.root / "ci/random.py").write_text("", encoding="utf-8")
         workflow = self.root / ".github/workflows/quality.yml"

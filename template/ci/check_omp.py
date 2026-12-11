@@ -7,16 +7,6 @@ from pathlib import Path
 import re
 
 
-REQUIRED_ROLES = {
-    "architect",
-    "architecture-reviewer",
-    "code-reviewer",
-    "documentation",
-    "implementer",
-    "researcher",
-    "test-engineer",
-    "verifier",
-}
 MODEL_ROLES = {
     "default",
     "task",
@@ -71,31 +61,25 @@ def check_omp(root: Path) -> dict[str, int]:
             errors.append("OMP 모델 설정에는 환경 변수나 자격 증명을 넣지 않습니다")
 
     agents = omp / "agents"
-    found = {path.stem for path in agents.glob("*.md")} if agents.is_dir() else set()
-    missing_agents = sorted(REQUIRED_ROLES - found)
-    unexpected_agents = sorted(found - REQUIRED_ROLES)
-    if missing_agents:
-        errors.append("OMP 역할 파일 누락: " + ", ".join(missing_agents))
-    if unexpected_agents:
-        errors.append("검사기에 등록되지 않은 OMP 역할: " + ", ".join(unexpected_agents))
-    for role in sorted(found & REQUIRED_ROLES):
-        path = agents / f"{role}.md"
+    if not agents.is_dir():
+        errors.append(".omp/agents/ 누락")
+    role_files = sorted(path for path in agents.glob("*.md") if path.is_file())
+    for path in role_files:
         try:
             fields = _front_matter(path)
         except ValueError as error:
             errors.append(str(error))
             continue
-        if fields.get("name") != role:
-            errors.append(f"{path.relative_to(root)}: name은 {role!r}이어야 합니다")
+        if fields.get("name") != path.stem:
+            errors.append(f"{path.relative_to(root)}: name은 {path.stem!r}이어야 합니다")
         if not fields.get("description"):
             errors.append(f"{path.relative_to(root)}: description이 필요합니다")
-        tools = {tool.strip() for tool in fields.get("tools", "").split(",") if tool.strip()}
-        if not {"read", "grep", "glob"}.issubset(tools):
-            errors.append(f"{path.relative_to(root)}: read, grep, glob 도구가 필요합니다")
+        if not re.fullmatch(r"[\w.:-]+(?:\s*,\s*[\w.:-]+)*", fields.get("tools", "")):
+            errors.append(f"{path.relative_to(root)}: tools에 사용할 도구 이름을 쉼표로 구분해 적으세요")
 
     if errors:
         raise ValueError("OMP 프로젝트 설정 검증 실패\n" + "\n".join(errors))
-    return {"agents": len(found), "model_roles": len(models)}
+    return {"agents": len(role_files), "model_roles": len(models)}
 
 
 def main() -> int:

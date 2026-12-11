@@ -44,6 +44,15 @@ class DocumentationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "도달할 수 없는"):
             check_documentation(self.root)
 
+    def test_discovered_omp_role_needs_no_incoming_link_but_checks_its_links(self):
+        self.write_valid_project()
+        role = ".omp/agents/maintainer.md"
+        self.write(role, "[Guide](../../docs/README.md)\n")
+        self.assertEqual(check_documentation(self.root)["documents"], 6)
+        self.write(role, "[Guide](../../docs/missing.md)\n")
+        with self.assertRaisesRegex(ValueError, "missing.md"):
+            check_documentation(self.root)
+
     def test_reports_missing_and_stale_index_rows(self):
         self.write_valid_project()
         agents = self.root / "docs/AGENTS.md"

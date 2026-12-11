@@ -44,13 +44,10 @@ def check_ci_layout(root: Path) -> dict[str, int]:
     if misplaced_tests:
         errors.append("CI 테스트는 ci/tests/에 둡니다: " + ", ".join(map(str, misplaced_tests)))
 
-    workflow_files = sorted(
-        path for path in workflows.iterdir()
-        if path.is_file() and path.suffix in {".yml", ".yaml"}
-    ) if workflows.is_dir() else []
-    if not workflow_files:
-        errors.append(".github/workflows/에 검증 워크플로가 필요합니다")
-    for workflow in workflow_files:
+    workflow = workflows / "quality.yml"
+    if not workflow.is_file():
+        errors.append(f"필수 품질 워크플로 누락: {workflow.relative_to(root)}")
+    else:
         body = workflow.read_text(encoding="utf-8")
         if "python3 ci/run.py" not in body:
             errors.append(f"{workflow.relative_to(root)}: 로컬과 동일한 python3 ci/run.py를 실행해야 합니다")
@@ -70,7 +67,10 @@ def check_ci_layout(root: Path) -> dict[str, int]:
 
     if errors:
         raise ValueError("CI 배치 검증 실패\n" + "\n".join(errors))
-    return {"workflows": len(workflow_files), "root_files": len(list(ci.iterdir()))}
+    workflow_count = sum(
+        1 for path in workflows.iterdir() if path.suffix in {".yml", ".yaml"} and path.is_file()
+    )
+    return {"workflows": workflow_count, "root_files": len(list(ci.iterdir()))}
 
 
 def main() -> int:
@@ -81,7 +81,7 @@ def main() -> int:
         result = check_ci_layout(args.root)
     except (OSError, UnicodeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
-    print(f"워크플로 {result['workflows']}개와 CI 배치 확인")
+    print(f"quality.yml과 CI 배치 확인 (전체 워크플로 {result['workflows']}개)")
     return 0
 
 

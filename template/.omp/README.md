@@ -17,4 +17,6 @@
 | architecture-reviewer | [agents/architecture-reviewer.md](agents/architecture-reviewer.md) | 책임·인터페이스·의존 방향 검토 |
 | documentation | [agents/documentation.md](agents/documentation.md) | 담당 문서와 탐색 경로 갱신 |
 
+프로젝트 전용 역할은 `.omp/agents/<이름>.md`에 추가한다. 기존 역할 파일을 참고해 `name`을 파일 이름(확장자 제외)과 맞추고, `description`에는 책임을, `tools`에는 필요한 도구 이름을 쉼표로 구분해 적는다. CI는 새 파일도 같은 기준으로 검사한다.
+
 저장소 루트에서 `omp`를 실행하면 이 설정을 자동으로 읽는다. 전역 인증과 모델 접근은 프로젝트에 복사하지 않으며, 모델을 바꿀 때에는 `omp config list --scope project`로 적용값을 확인한다. OMP 설치·인증·업데이트는 사용자 환경의 책임이고 이 폴더에는 비밀값이나 세션 상태를 저장하지 않는다.

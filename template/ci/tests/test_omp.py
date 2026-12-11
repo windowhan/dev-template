@@ -1,10 +1,10 @@
-"""OMP 프로젝트 설정의 필수 역할과 안전한 모델 설정을 검증한다."""
+"""프로젝트별 OMP 역할 정의와 모델 설정을 검증한다."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from ci.check_omp import MODEL_ROLES, REQUIRED_ROLES, check_omp
+from ci.check_omp import MODEL_ROLES, check_omp
 
 
 class OmpConfigTest(unittest.TestCase):
@@ -20,26 +20,26 @@ class OmpConfigTest(unittest.TestCase):
             f"  {role}: provider/model:high\n" for role in sorted(MODEL_ROLES)
         )
         (omp / "config.yml").write_text(config, encoding="utf-8")
-        for role in REQUIRED_ROLES:
-            (omp / "agents" / f"{role}.md").write_text(
-                f"---\nname: {role}\ndescription: role\ntools: read, grep, glob\n---\n\nDo work.\n",
-                encoding="utf-8",
-            )
-
-    def test_accepts_complete_project_configuration(self):
-        self.assertEqual(check_omp(self.root), {"agents": 8, "model_roles": 7})
-
-    def test_rejects_missing_role_and_mismatched_agent_name(self):
-        (self.root / ".omp/agents/verifier.md").unlink()
-        architect = self.root / ".omp/agents/architect.md"
-        architect.write_text(
-            architect.read_text(encoding="utf-8").replace("name: architect", "name: wrong"),
+        self.agent = omp / "agents/maintainer.md"
+        self.agent.write_text(
+            "---\nname: maintainer\ndescription: Check releases\ntools: read\n---\n\nReview the notes.\n",
             encoding="utf-8",
         )
-        with self.assertRaises(ValueError) as caught:
-            check_omp(self.root)
-        self.assertIn("verifier", str(caught.exception))
-        self.assertIn("name은 'architect'", str(caught.exception))
+
+    def test_accepts_project_specific_role_and_tools(self):
+        self.assertEqual(check_omp(self.root), {"agents": 1, "model_roles": 7})
+
+    def test_checks_each_custom_role_field(self):
+        valid = self.agent.read_text(encoding="utf-8")
+        for field, bad_value in (
+            ("name: maintainer", "name: wrong"),
+            ("description: Check releases", "description:"),
+            ("tools: read", "tools: read,,grep"),
+        ):
+            with self.subTest(field=field):
+                self.agent.write_text(valid.replace(field, bad_value), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, rf"maintainer\.md: {field.split(':')[0]}"):
+                    check_omp(self.root)
 
     def test_rejects_credentials_or_environment_expansion_in_model_config(self):
         config = self.root / ".omp/config.yml"

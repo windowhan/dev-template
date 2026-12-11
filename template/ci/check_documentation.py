@@ -69,7 +69,9 @@ def check_documentation(root: Path) -> dict[str, int]:
     if not entries:
         raise ValueError("README.md 또는 AGENTS.md 문서 진입점이 필요합니다")
 
-    unreachable = sorted(documents - _reachable_documents(root, entries))
+    # OMP loads role definitions by filename. Their outgoing links were checked above.
+    unlinked = documents - _reachable_documents(root, entries)
+    unreachable = sorted(path for path in unlinked if path.parent != Path(".omp/agents"))
     if unreachable:
         listed = "\n".join(f"- {path}" for path in unreachable)
         raise ValueError(f"문서 진입점에서 도달할 수 없는 Markdown 문서가 있습니다\n{listed}")

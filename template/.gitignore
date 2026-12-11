@@ -4,6 +4,7 @@
 *.local.toml
 *.local.json
 .runtime/
+var/
 .omx/
 .DS_Store
 .venv/

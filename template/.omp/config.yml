@@ -1,0 +1,8 @@
+modelRoles:
+  default: openrouter/deepseek/deepseek-v4.1-flash-1017:high
+  task: openrouter/deepseek/deepseek-v4.1-flash-1017:high
+  scout: openrouter/deepseek/deepseek-v4.1-flash-1017:high
+  reviewer: openrouter/deepseek/deepseek-v4.1-flash-1017:high
+  security-reviewer: openrouter/deepseek/deepseek-v4.1-flash-1017:high
+  sonic: openrouter/deepseek/deepseek-v4.1-flash-1017:high
+  smol: openrouter/deepseek/deepseek-v4.1-flash-1017:high

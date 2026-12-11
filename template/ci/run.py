@@ -16,7 +16,10 @@ def run(command: list[str], cwd: Path, extra_env: dict[str, str] | None = None) 
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
     commands = [
-        ([sys.executable, str(root / "ci/check_markdown_links.py"), "--root", str(root)], root, None),
+        ([sys.executable, str(root / "ci/check_repository_hygiene.py"), "--root", str(root)], root, None),
+        ([sys.executable, str(root / "ci/check_omp.py"), "--root", str(root)], root, None),
+        ([sys.executable, str(root / "ci/check_documentation.py"), "--root", str(root)], root, None),
+        ([sys.executable, str(root / "ci/check_ci_layout.py"), "--root", str(root)], root, None),
         ([sys.executable, "-m", "unittest", "discover", "-s", str(root / "ci/tests"), "-v"], root, None),
     ]
     python_example = root / "examples/python-cli"

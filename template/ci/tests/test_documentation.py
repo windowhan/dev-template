@@ -1,4 +1,4 @@
-"""문서 도달성과 담당 색인 검증을 회귀 테스트한다."""
+"""문서 색인, 경로별 지침과 OMP 자동 로딩 경계를 검증한다."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,60 +12,136 @@ class DocumentationTest(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        self.write("README.md", "[Docs](docs/)\n")
+        self.write(".omp/RULES.md", "- Respect approval boundaries.\n")
+        self.write("AGENTS.md", "- Assign one owner per file.\n")
+        self.write("ci/AGENTS.md", "- Keep checks offline.\n")
+        self.write("docs/AGENTS.md", "- Use relative links.\n")
+        self.write("docs/plans/AGENTS.md", "- Archive the evidence.\n")
+        rows = []
+        for target in (
+            "../ARCHITECTURE.md", "product/REQUIREMENTS.md", "operations/SAFETY.md",
+            "operations/RUNBOOK.md", "decisions/", "plans/active/", "plans/completed/",
+        ):
+            path = target + "README.md" if target.endswith("/") else target
+            self.write("docs/" + path, f"# {target}\n")
+            rows.append(f"| [Guide]({target}) | Purpose of {target} |\n")
+        self.write("docs/README.md", "".join(rows))
 
-    def write(self, name: str, content: str = "") -> None:
+    def write(self, name: str, content: str) -> None:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
 
-    def write_valid_project(self) -> None:
-        self.write("README.md", "[Architecture](ARCHITECTURE.md)\n[Docs](docs/README.md)\n")
-        self.write("AGENTS.md", "[Doc rules](docs/AGENTS.md)\n")
-        self.write("ARCHITECTURE.md", "# Architecture\n")
-        self.write("docs/README.md", "[Rules](AGENTS.md)\n")
-        self.write(
-            "docs/AGENTS.md",
-            "# Rules\n\n## 문서별 용도\n\n"
-            "| 파일 경로 | 용도 |\n|---|---|\n"
-            "| `ARCHITECTURE.md` | 구조 |\n"
-            "| `docs/README.md` | 지도 |\n"
-            "| `docs/AGENTS.md` | 규칙 |\n",
-        )
-
-    def test_accepts_reachable_documents_with_exact_index(self):
-        self.write_valid_project()
-        result = check_documentation(self.root)
-        self.assertEqual(result["documents"], 5)
-        self.assertEqual(result["indexed"], 3)
+    def append(self, name: str, content: str) -> None:
+        with (self.root / name).open("a", encoding="utf-8") as document:
+            document.write(content)
 
     def test_reports_unreachable_document(self):
-        self.write_valid_project()
         self.write("orphan.md", "# Orphan\n")
         with self.assertRaisesRegex(ValueError, "도달할 수 없는"):
             check_documentation(self.root)
 
     def test_discovered_omp_role_needs_no_incoming_link_but_checks_its_links(self):
-        self.write_valid_project()
         role = ".omp/agents/maintainer.md"
         self.write(role, "[Guide](../../docs/README.md)\n")
-        self.assertEqual(check_documentation(self.root)["documents"], 6)
+        self.assertEqual(check_documentation(self.root)["indexed"], 7)
         self.write(role, "[Guide](../../docs/missing.md)\n")
         with self.assertRaisesRegex(ValueError, "missing.md"):
             check_documentation(self.root)
 
-    def test_reports_missing_and_stale_index_rows(self):
-        self.write_valid_project()
-        agents = self.root / "docs/AGENTS.md"
-        agents.write_text(
-            agents.read_text(encoding="utf-8")
-            .replace("| `docs/README.md` | 지도 |\n", "")
-            + "| `docs/missing.md` | 과거 문서 |\n",
-            encoding="utf-8",
-        )
+    def test_index_requires_purpose_and_one_real_row_per_document(self):
+        self.write("docs/new.md", "# New\n")
+        self.append("docs/README.md", "| [New](new.md) |   |\n```\n| [New](new.md) | Example |\n```\n")
+        with self.assertRaisesRegex(ValueError, "색인 누락: docs/new.md"):
+            check_documentation(self.root)
+        self.append("docs/README.md", "| [New](new.md) | What changed? |\n")
+        self.assertEqual(check_documentation(self.root)["indexed"], 8)
+        self.append("docs/README.md", "| [Alias](./new.md#heading) | Another question |\n")
+        with self.assertRaisesRegex(ValueError, "색인 중복: docs/new.md"):
+            check_documentation(self.root)
+
+    def test_directory_row_must_lead_to_a_document(self):
+        (self.root / "docs/empty").mkdir()
+        self.append("docs/README.md", "| [Empty](empty/) | Where is the guide? |\n")
+        with self.assertRaisesRegex(ValueError, "색인 대상 문서가 없습니다: docs/empty/README.md"):
+            check_documentation(self.root)
+
+    def test_archive_rows_belong_only_to_local_index_and_cannot_go_stale(self):
+        self.write("docs/plans/completed/job.md", "Past experiment.\n")
+        local = "docs/plans/completed/README.md"
+        self.append(local, "| [Job](job.md) | Result |\n")
+        self.assertEqual(check_documentation(self.root)["indexed"], 8)
+        self.append("docs/README.md", "| [Job](plans/completed/job.md) | Old job |\n")
+        with self.assertRaisesRegex(ValueError, "색인 위치 오류"):
+            check_documentation(self.root)
+        (self.root / "docs/plans/completed/job.md").unlink()
+        with self.assertRaisesRegex(ValueError, "job.md.*대상이 없습니다"):
+            check_documentation(self.root)
+
+    def test_required_guides_cannot_disappear_or_be_heading_only(self):
+        for name in ("AGENTS.md", "docs/AGENTS.md", "docs/plans/AGENTS.md", "ci/AGENTS.md", ".omp/RULES.md"):
+            with self.subTest(name=name):
+                original = (self.root / name).read_text(encoding="utf-8")
+                (self.root / name).unlink()
+                with self.assertRaisesRegex(ValueError, f"필수 문서 누락: {name}"):
+                    check_documentation(self.root)
+                self.write(name, "# Rules\n\n")
+                with self.assertRaisesRegex(ValueError, "지침 본문"):
+                    check_documentation(self.root)
+                self.write(name, original)
+
+    def test_component_needs_one_guide_not_one_per_directory(self):
+        self.write("var/AGENTS.md", "@private.md")
+        self.write(".runtime/log.md", "[Broken](private.md)")
+        for boundary in ("src", "packages/api", "apps/web", "examples/cli"):
+            with self.subTest(boundary=boundary):
+                self.write(f"{boundary}/lib/nested/main.py", "print('ok')")
+                with self.assertRaisesRegex(ValueError, f"{boundary}/AGENTS.md"):
+                    check_documentation(self.root)
+                self.write(f"{boundary}/AGENTS.md", "- Check the public interface.\n")
+        self.assertEqual(check_documentation(self.root)["indexed"], 7)
+
+    def test_rejects_inherited_duplicates_but_not_unrelated_scopes(self):
+        self.write("ci/AGENTS.md", "- Use relative links.\n")
+        self.assertEqual(check_documentation(self.root)["indexed"], 7)
+        self.append("docs/plans/AGENTS.md", "* Use  relative links.\nRespect approval boundaries.\n")
         with self.assertRaises(ValueError) as caught:
             check_documentation(self.root)
-        self.assertIn("색인 누락", str(caught.exception))
-        self.assertIn("존재하지 않거나", str(caught.exception))
+        self.assertIn("docs/AGENTS.md와 지침 중복", str(caught.exception))
+        self.assertIn(".omp/RULES.md와 지침 중복", str(caught.exception))
+
+    def test_import_examples_are_literal_but_live_imports_fail(self):
+        self.append("AGENTS.md", "Write `@docs/README.md` or user@example.com.\n~~~\n@docs/README.md\n~~~\n")
+        self.assertEqual(check_documentation(self.root)["indexed"], 7)
+        self.append("AGENTS.md", "Read @docs/README.md.\n")
+        with self.assertRaisesRegex(ValueError, "AGENTS.md: 자동 삽입"):
+            check_documentation(self.root)
+
+    def test_shadowing_native_and_alternative_contexts_are_rejected(self):
+        self.write(".omp/AGENTS.md", "Hidden override.")
+        self.write("ci/.omp/config.yml", "modelRoles: {}")
+        self.write("docs/.claude/CLAUDE.md", "Alternative.")
+        with self.assertRaises(ValueError) as caught:
+            check_documentation(self.root)
+        for name in (".omp/AGENTS.md", "ci/.omp", "docs/.claude/CLAUDE.md"):
+            self.assertIn(name, str(caught.exception))
+
+    def test_budget_counts_utf8_and_only_the_current_ancestor_chain(self):
+        self.write(".omp/RULES.md", "가" * 256)
+        self.write("AGENTS.md", "나" * 512)
+        self.write("docs/AGENTS.md", "다" * 512)
+        self.write("docs/plans/AGENTS.md", "x" * 256)
+        self.assertEqual(check_documentation(self.root)["peak_bytes"], 4096)
+        self.append("docs/plans/AGENTS.md", "x")
+        with self.assertRaisesRegex(ValueError, "경로 지침 합계 4097"):
+            check_documentation(self.root)
+        self.append(".omp/RULES.md", "x")
+        self.append("AGENTS.md", "x")
+        with self.assertRaises(ValueError) as caught:
+            check_documentation(self.root)
+        self.assertIn("지침 한도 768", str(caught.exception))
+        self.assertIn("지침 한도 1536", str(caught.exception))
 
 
 if __name__ == "__main__":

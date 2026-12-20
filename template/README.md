@@ -14,7 +14,7 @@ python3 ci/run.py
 
 검증에는 Python 3.11 이상을 사용합니다. Rust 예시를 포함한 경우 Cargo, rustfmt, Clippy가 필요합니다. [문서 목차](docs/README.md)에서 개발 절차와 운영 기록 양식을 찾을 수 있습니다.
 
-개발은 기본으로 [프로젝트 OMP 설정](.omp/README.md)을 사용합니다. OMP를 설치하고 provider 인증을 마친 환경에서 저장소 루트의 `omp`를 실행하면 공통 규칙과 역할별 agent가 적용됩니다. 모델 설정과 역할 파일도 `python3 ci/run.py`에서 검증합니다.
+저장소 루트에서 `omp`를 시작합니다. [주 작업자 지침](AGENTS.md)은 작업을 나누는 기준이며 [OMP 개발 환경](docs/engineering/OMP.md)은 어떤 지침이 누구에게 전달되는지 설명합니다. 새 코드 영역을 만들 때는 [경로별 문서 기준](ci/README.md#문서-검사)에 맞춰 그 영역의 `AGENTS.md`를 함께 작성합니다.
 
 Git 저장소를 초기화한 뒤에는 작업 시작 전에 기준 브랜치 최신성과 미추적 파일도 확인합니다. 기본 브랜치가 다르면 target을 바꾸세요.
 
@@ -23,4 +23,4 @@ git fetch origin
 python3 ci/check_repository_hygiene.py --target origin/main --workspace
 ```
 
-[CI 파이프라인](ci/README.md)은 로컬과 GitHub Actions가 공유하는 검사와 실패 조건을 설명합니다.
+첫 커밋 이후에는 [문서 영향 검사](ci/README.md#문서-영향-검사)가 변경한 코드의 담당 문서 갱신 또는 범위별 면제 근거를 요구합니다. 서술과 동작이 실제로 맞는지는 [문서 의미 리뷰](ci/README.md#문서-의미-리뷰)가 독립 리뷰어로 판정하며, 인용이 검증된 모순만 차단합니다. 아키텍처를 바꾸기 전에는 [결정 기록](docs/decisions/README.md)의 승인·대체 절차를 확인하세요.

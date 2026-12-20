@@ -16,6 +16,7 @@
 | code-reviewer | [agents/code-reviewer.md](agents/code-reviewer.md) | 정확성·회귀·테스트 검토 |
 | architecture-reviewer | [agents/architecture-reviewer.md](agents/architecture-reviewer.md) | 책임·인터페이스·의존 방향 검토 |
 | documentation | [agents/documentation.md](agents/documentation.md) | 담당 문서와 탐색 경로 갱신 |
+| doc-reviewer | [agents/doc-reviewer.md](agents/doc-reviewer.md) | 변경된 코드와 담당 문서의 의미 정합성 판정. [문서 의미 리뷰](../ci/README.md#문서-의미-리뷰)가 별도 프로세스로 실행 |
 
 프로젝트 전용 역할은 `.omp/agents/<이름>.md`에 추가한다. 기존 역할 파일을 참고해 `name`을 파일 이름(확장자 제외)과 맞추고, `description`에는 책임을, `tools`에는 필요한 도구 이름을 쉼표로 구분해 적는다. CI는 새 파일도 같은 기준으로 검사한다.
 

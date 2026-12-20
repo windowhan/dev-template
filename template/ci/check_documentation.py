@@ -1,108 +1,182 @@
-"""문서 링크, 도달성, 담당 문서 색인을 함께 검증한다."""
+"""필수 문서, OMP 지침 범위, 문서별 단일 색인과 링크 도달성을 검사한다."""
 
 from __future__ import annotations
 
 import argparse
-from collections import deque
 from pathlib import Path
 import re
 
 if __package__:
-    from .check_markdown_links import (
-        DEFAULT_EXCLUDES,
-        check_markdown_links,
-        link_targets,
-        markdown_files,
-        resolve_local_target,
-    )
+    from . import check_markdown_links as md
 else:
-    from check_markdown_links import (  # type: ignore[no-redef]
-        DEFAULT_EXCLUDES,
-        check_markdown_links,
-        link_targets,
-        markdown_files,
-        resolve_local_target,
-    )
+    import check_markdown_links as md
 
 
-INDEX_ROW = re.compile(r"^\|\s*`(?P<path>[^`]+\.md)`\s*\|", re.MULTILINE)
+RULES = Path(".omp/RULES.md")
+INDEX = Path("docs/README.md")
+RECORD_INDEXES = (
+    Path("docs/decisions/README.md"),
+    Path("docs/plans/active/README.md"),
+    Path("docs/plans/completed/README.md"),
+)
+REQUIRED = {
+    RULES, INDEX, *RECORD_INDEXES,
+    Path("README.md"), Path("ARCHITECTURE.md"), Path("AGENTS.md"),
+    Path("ci/AGENTS.md"), Path("docs/AGENTS.md"), Path("docs/plans/AGENTS.md"),
+    Path("docs/product/REQUIREMENTS.md"), Path("docs/operations/SAFETY.md"),
+    Path("docs/operations/RUNBOOK.md"),
+}
+INDEX_ROW = re.compile(r"^\|\s*\[[^\]]+\]\(([^\s()]+)\)\s*\|\s*[^\s|][^|]*\|\s*$")
+INLINE_CODE = re.compile(r"(`+).*?\1")
 
 
-def _relative_markdown_target(root: Path, document: Path, target: str) -> Path | None:
-    resolved = resolve_local_target(root, document, target)
-    if resolved is None:
-        return None
-    if resolved.is_dir():
-        resolved = resolved / "README.md"
-    if resolved.suffix.lower() != ".md":
-        return None
-    return resolved.relative_to(root)
-
-
-def _reachable_documents(root: Path, entries: tuple[Path, ...]) -> set[Path]:
-    queue = deque(entries)
-    visited: set[Path] = set()
-    while queue:
-        relative = queue.popleft()
-        if relative in visited:
+def _inventory(root: Path, errors: list[str]) -> set[Path]:
+    documents = set()
+    required = REQUIRED.copy()
+    for directory, files in md.project_directories(root):
+        relative = directory.relative_to(root)
+        parts = relative.parts
+        if not files:
             continue
-        visited.add(relative)
-        document = root / relative
-        if not document.is_file():
+        if ".omp" in parts[1:]:
+            errors.append(f"{relative}: 하위 .omp/가 루트 고정 규칙을 가립니다")
+        if parts[:1] == ("src",):
+            required.add(Path("src/AGENTS.md"))
+        elif len(parts) >= 2 and parts[0] in {"apps", "packages", "examples"}:
+            required.add(Path(*parts[:2], "AGENTS.md"))
+        for name in files:
+            if name.lower().endswith(".md"):
+                documents.add(relative / name)
+    for path in sorted(required - documents):
+        errors.append(f"필수 문서 누락: {path}")
+    return documents
+
+
+def _guide_lines(path: Path, body: str, errors: list[str]) -> set[str]:
+    lines = set()
+    for line in md.prose_lines(body):
+        if re.search(r"(?<!\S)@\S", INLINE_CODE.sub("", line)):
+            errors.append(f"{path}: 자동 삽입 대신 상대 링크를 사용하세요: {line.strip()}")
+        text = " ".join(line.split())
+        if not text or text.startswith("#"):
             continue
-        for target in link_targets(document.read_text(encoding="utf-8")):
-            linked = _relative_markdown_target(root, document, target)
-            if linked is not None and linked not in visited:
-                queue.append(linked)
-    return visited
+        text = re.sub(r"^(?:[-*+]|\d+\.) ", "", text)
+        if text in lines:
+            errors.append(f"{path}: 지침 중복: {text}")
+        lines.add(text)
+    if not lines:
+        errors.append(f"{path}: 지침 본문이 없습니다")
+    return lines
+
+
+def _check_context(guides: dict[Path, str], errors: list[str]) -> int:
+    sizes = {}
+    instructions = {}
+    for path, body in guides.items():
+        limit = 768 if path == RULES else 1536
+        sizes[path] = len(body.encode("utf-8"))
+        if sizes[path] > limit:
+            errors.append(f"{path}: {sizes[path]}바이트, 지침 한도 {limit}바이트 초과")
+        instructions[path] = _guide_lines(path, body, errors)
+
+    peak = sizes.get(RULES, 0)
+    for path in guides:
+        if path == RULES:
+            continue
+        size = sizes[path]
+        ancestors = [RULES, *(parent / "AGENTS.md" for parent in path.parent.parents)]
+        for ancestor in ancestors:
+            if ancestor not in guides:
+                continue
+            size += sizes[ancestor]
+            for line in sorted(instructions[path] & instructions[ancestor]):
+                errors.append(f"{path}: {ancestor}와 지침 중복: {line}")
+        if size > 4096:
+            errors.append(f"{path}: 경로 지침 합계 {size}바이트, 4096바이트 초과")
+        peak = max(peak, size)
+    return peak
+
+
+def _owner(path: Path) -> Path | None:
+    if path == Path("ARCHITECTURE.md"):
+        return INDEX
+    if path == INDEX or path.name == "AGENTS.md" or not path.is_relative_to("docs"):
+        return None
+    for index in RECORD_INDEXES:
+        if path != index and path.is_relative_to(index.parent):
+            return index
+    return INDEX
+
+
+def _document_path(root: Path, target: Path) -> Path:
+    if target.is_dir():
+        target = target / "README.md"
+    return target.relative_to(root)
+
+
+def _index_rows(root: Path, path: Path, body: str, indexed: set[Path], errors: list[str]) -> None:
+    for line in md.prose_lines(body):
+        row = INDEX_ROW.fullmatch(line)
+        if not row:
+            continue
+        target = md.resolve_local_target(root, root / path, row[1])
+        if target is None:
+            continue
+        linked = _document_path(root, target)
+        if not (root / linked).is_file():
+            errors.append(f"{path}: 색인 대상 문서가 없습니다: {linked}")
+        elif _owner(linked) != path:
+            errors.append(f"{path}: 색인 위치 오류: {linked}")
+        elif linked in indexed:
+            errors.append(f"{path}: 문서 색인 중복: {linked}")
+        else:
+            indexed.add(linked)
 
 
 def check_documentation(root: Path) -> dict[str, int]:
-    """모든 현재 문서가 진입점에서 도달되고 색인에 한 번씩 기록됐는지 확인한다."""
     root = root.resolve()
-    link_result = check_markdown_links(root)
-    documents = {
-        path.relative_to(root)
-        for path in markdown_files(root, DEFAULT_EXCLUDES)
-    }
-    entries = tuple(path for path in (Path("README.md"), Path("AGENTS.md")) if path in documents)
-    if not entries:
-        raise ValueError("README.md 또는 AGENTS.md 문서 진입점이 필요합니다")
+    errors: list[str] = []
+    documents = _inventory(root, errors)
+    guides = {}
+    links = {}
+    indexed = set()
+    count = 0
+    for path in sorted(documents):
+        body = (root / path).read_text(encoding="utf-8")
+        if path.name == "CLAUDE.md" or (
+            path.name == "AGENTS.md" and path.parent.name in {".omp", ".agents", ".agent"}
+        ):
+            errors.append(f"{path}: 같은 범위의 AGENTS.md와 경쟁하는 지침입니다")
+        if path.name == "AGENTS.md" or path == RULES:
+            guides[path] = body
+        elif not body.strip():
+            errors.append(f"{path}: 빈 문서입니다")
+        if path == INDEX or path in RECORD_INDEXES:
+            _index_rows(root, path, body, indexed, errors)
+        links[path] = set()
+        for target in md.local_links(root, root / path, body, errors):
+            count += 1
+            linked = _document_path(root, target)
+            if linked in documents:
+                links[path].add(linked)
 
-    # OMP loads role definitions by filename. Their outgoing links were checked above.
-    unlinked = documents - _reachable_documents(root, entries)
-    unreachable = sorted(path for path in unlinked if path.parent != Path(".omp/agents"))
-    if unreachable:
-        listed = "\n".join(f"- {path}" for path in unreachable)
-        raise ValueError(f"문서 진입점에서 도달할 수 없는 Markdown 문서가 있습니다\n{listed}")
-
-    index_path = root / "docs/AGENTS.md"
-    if not index_path.is_file():
-        raise ValueError("docs/AGENTS.md 문서 색인이 필요합니다")
-    indexed = [Path(value) for value in INDEX_ROW.findall(index_path.read_text(encoding="utf-8"))]
-    duplicates = sorted({path for path in indexed if indexed.count(path) > 1})
-    if duplicates:
-        raise ValueError("문서 색인 중복: " + ", ".join(map(str, duplicates)))
-
-    required_index = {
-        path for path in documents
-        if path == Path("ARCHITECTURE.md") or path.parts[:1] == ("docs",)
-    }
-    missing = sorted(required_index - set(indexed))
-    stale = sorted(set(indexed) - required_index)
-    if missing or stale:
-        details = []
-        if missing:
-            details.append("색인 누락: " + ", ".join(map(str, missing)))
-        if stale:
-            details.append("존재하지 않거나 색인 대상이 아님: " + ", ".join(map(str, stale)))
-        raise ValueError("문서별 용도 색인 검증 실패\n" + "\n".join(details))
-
-    return {
-        "documents": link_result["documents"],
-        "local_links": link_result["local_links"],
-        "indexed": len(indexed),
-    }
+    peak = _check_context(guides, errors)
+    reachable = {Path("README.md"), *guides}
+    pending = list(reachable)
+    while pending:
+        for linked in links.get(pending.pop(), ()):
+            if linked not in reachable:
+                reachable.add(linked)
+                pending.append(linked)
+    for path in sorted(documents):
+        if path not in reachable and path.parent != Path(".omp/agents"):
+            errors.append(f"진입점에서 도달할 수 없는 문서: {path}")
+        owner = _owner(path)
+        if owner and path not in indexed:
+            errors.append(f"{owner}: 색인 누락: {path}")
+    if errors:
+        raise ValueError("문서 검증 실패\n" + "\n".join(errors))
+    return {"documents": len(documents), "local_links": count, "indexed": len(indexed), "peak_bytes": peak}
 
 
 def main() -> int:
@@ -115,7 +189,7 @@ def main() -> int:
         parser.exit(1, f"{error}\n")
     print(
         f"Markdown {result['documents']}개, 로컬 링크 {result['local_links']}개, "
-        f"색인 {result['indexed']}개 확인"
+        f"색인 {result['indexed']}개, 경로별 지침 최대 {result['peak_bytes']}바이트 확인"
     )
     return 0
 

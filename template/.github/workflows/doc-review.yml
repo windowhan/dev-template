@@ -1,0 +1,38 @@
+name: 문서 의미 리뷰
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doc-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  doc-review:
+    name: 변경된 코드와 문서의 정합성
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # 키가 없거나 fork에서 온 PR이면 설치하지 않고, 리뷰 스크립트가 건너뜀을 경고로 남긴다.
+      REVIEWER_AVAILABLE: ${{ secrets.OPENROUTER_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 고정된 버전의 OMP 설치
+        if: env.REVIEWER_AVAILABLE == 'true'
+        # 설치에 실패해도 작업을 실패시키지 않고 다음 단계가 건너뜀을 경고한다.
+        continue-on-error: true
+        run: |
+          curl -fsSL https://omp.sh/install | sh -s -- --binary --ref v19.8.6
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: 격리된 리뷰어로 판정
+        env:
+          DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DOCS_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python3 ci/review_docs.py

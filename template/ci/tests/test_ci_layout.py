@@ -4,7 +4,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from ci.check_ci_layout import ROOT_FILES, check_ci_layout
+from ci.check_ci_layout import ROOT_FILES, WORKFLOWS, check_ci_layout
+
+
+WORKFLOW = (
+    "permissions:\n  contents: read\nsteps:\n  - uses: actions/checkout@x\n"
+    "    with:\n      persist-credentials: false\n      fetch-depth: 0\n"
+    "  - run: COMMAND\n"
+    "    env:\n"
+    "      DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}\n"
+    "      DOCS_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}\n"
+)
 
 
 class CiLayoutTest(unittest.TestCase):
@@ -15,50 +25,69 @@ class CiLayoutTest(unittest.TestCase):
         (self.root / "ci/tests").mkdir(parents=True)
         for name in ROOT_FILES:
             (self.root / "ci" / name).write_text("", encoding="utf-8")
-        (self.root / "ci/README.md").write_text(
-            "`python3 ci/run.py` · `.github/workflows/quality.yml`\n",
-            encoding="utf-8",
-        )
-        workflow = self.root / ".github/workflows/quality.yml"
-        workflow.parent.mkdir(parents=True)
-        workflow.write_text(
-            "permissions:\n  contents: read\nsteps:\n  - uses: actions/checkout@x\n"
-            "    with:\n      persist-credentials: false\n"
-            "  - run: python3 ci/run.py\n",
-            encoding="utf-8",
-        )
+        self.workflows = self.root / ".github/workflows"
+        self.workflows.mkdir(parents=True)
+        readme = []
+        for name, command in WORKFLOWS.items():
+            (self.workflows / name).write_text(WORKFLOW.replace("COMMAND", command), encoding="utf-8")
+            readme.append(f"`{command}` · `.github/workflows/{name}`\n")
+        (self.root / "ci/README.md").write_text("".join(readme), encoding="utf-8")
 
     def test_accepts_shared_entrypoint_layout(self):
-        self.assertEqual(check_ci_layout(self.root)["workflows"], 1)
+        self.assertEqual(check_ci_layout(self.root)["workflows"], 2)
 
     def test_accepts_separate_release_workflow(self):
-        (self.root / ".github/workflows/release.yml").write_text(
+        (self.workflows / "release.yml").write_text(
             "on: workflow_dispatch\njobs:\n  release:\n    runs-on: ubuntu-latest\n"
             "    steps:\n      - run: echo release\n",
             encoding="utf-8",
         )
-        self.assertEqual(check_ci_layout(self.root)["workflows"], 2)
+        self.assertEqual(check_ci_layout(self.root)["workflows"], 3)
 
-    def test_requires_quality_yml_even_if_another_workflow_runs_checks(self):
-        quality = self.root / ".github/workflows/quality.yml"
-        quality.rename(quality.with_name("release.yml"))
-        with self.assertRaisesRegex(ValueError, r"\.github/workflows/quality\.yml"):
-            check_ci_layout(self.root)
+    def test_each_required_workflow_must_exist_even_if_another_runs_its_command(self):
+        for name in WORKFLOWS:
+            with self.subTest(name=name):
+                workflow = self.workflows / name
+                workflow.rename(workflow.with_name("release.yml"))
+                with self.assertRaisesRegex(ValueError, rf"필수 워크플로 누락: \.github/workflows/{name}"):
+                    check_ci_layout(self.root)
+                workflow.with_name("release.yml").rename(workflow)
 
     def test_rejects_unlisted_ci_file_and_divergent_workflow(self):
         (self.root / "ci/random.py").write_text("", encoding="utf-8")
-        workflow = self.root / ".github/workflows/quality.yml"
-        workflow.write_text("permissions:\n  contents: write\n", encoding="utf-8")
+        (self.workflows / "quality.yml").write_text("permissions:\n  contents: write\n", encoding="utf-8")
         with self.assertRaises(ValueError) as caught:
             check_ci_layout(self.root)
         message = str(caught.exception)
-        self.assertIn("random.py", message)
-        self.assertIn("python3 ci/run.py", message)
-        self.assertIn("contents: read", message)
+        for expected in ("random.py", "python3 ci/run.py", "contents: read", "fetch-depth: 0", "DOCS_BASE"):
+            self.assertIn(expected, message)
 
     def test_rejects_missing_required_checker(self):
         (self.root / "ci/check_documentation.py").unlink()
         with self.assertRaisesRegex(ValueError, "필수 CI 파일 누락"):
+            check_ci_layout(self.root)
+
+    def test_review_workflow_cannot_run_unreviewed_changes_with_secrets(self):
+        workflow = self.workflows / "doc-review.yml"
+        workflow.write_text("on: pull_request_target\n" + workflow.read_text(encoding="utf-8"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"doc-review\.yml: pull_request_target"):
+            check_ci_layout(self.root)
+
+    def test_workflow_comments_neither_satisfy_nor_violate_rules(self):
+        workflow = self.workflows / "doc-review.yml"
+        body = workflow.read_text(encoding="utf-8")
+        workflow.write_text("# pull_request_target은 쓰지 않는다\n" + body, encoding="utf-8")
+        self.assertEqual(check_ci_layout(self.root)["workflows"], 2)
+        disabled = body.replace("persist-credentials: false", "persist-credentials: true  # persist-credentials: false")
+        workflow.write_text(disabled, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "persist-credentials: false"):
+            check_ci_layout(self.root)
+
+    def test_readme_must_document_every_required_entry_point(self):
+        (self.root / "ci/README.md").write_text(
+            "`python3 ci/run.py` · `.github/workflows/quality.yml`\n", encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, r"ci/README\.md에 'python3 ci/review_docs\.py'"):
             check_ci_layout(self.root)
 
 

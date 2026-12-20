@@ -1,0 +1,143 @@
+"""격리한 Git 이력에서 문서 변경 범위와 면제 근거를 검증한다."""
+
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from ci.change_set import ChangeSet, first_push_base
+
+
+class ChangeSetTest(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / "fixture repo"
+        self.root.mkdir()
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self.enterContext(patch.dict(os.environ, env, clear=True))
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+
+    def git(self, *args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def write(self, name: str, body: str) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+
+    def commit(self, message: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def test_no_implicit_parent_repository_or_invalid_base(self):
+        self.write("nested/file", "one")
+        unborn = ChangeSet(self.root)
+        self.assertIsNone(unborn.base)
+        self.assertEqual(unborn.paths, set())
+        with self.assertRaises(ValueError):
+            ChangeSet(self.root, "HEAD")
+        self.commit("initial")
+        nested = self.root / "nested"
+        self.assertIsNone(ChangeSet(nested).base)
+        with self.assertRaises(ValueError):
+            ChangeSet(nested, "HEAD")
+        for ref in ("missing", "--all", "^HEAD", "HEAD^{tree}"):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                ChangeSet(self.root, ref)
+
+    def test_worktree_includes_both_sides_of_moves_and_nonignored_files(self):
+        self.write(".gitignore", "*.ignored\n")
+        for name in ("old", "deleted", "staged", "unstaged", "restored"):
+            self.write(name, name)
+        head = self.commit("initial")
+        self.git("mv", "old", "new name")
+        self.write("staged", "changed")
+        self.write("restored", "staged change")
+        self.git("add", "staged", "restored")
+        self.write("restored", "restored")
+        self.write("unstaged", "changed")
+        (self.root / "deleted").unlink()
+        self.write("dir/새 파일\n.txt", "new")
+        self.write("skip.ignored", "ignored")
+        changes = ChangeSet(self.root)
+        structure = {Path(name) for name in ("old", "new name", "deleted", "dir/새 파일\n.txt")}
+        self.assertEqual(changes.base, head)
+        self.assertEqual(changes.structural, structure)
+        self.assertEqual(changes.paths, structure | {Path("staged"), Path("unstaged")})
+        self.assertEqual(changes.dirty, changes.paths)
+        self.assertRegex(changes.diff(Path("staged")), r"(?s)-staged\n.*\+changed")
+        self.assertIn("-deleted", changes.diff(Path("deleted")))
+        self.assertEqual(changes.diff(Path("dir/새 파일\n.txt")), "")
+
+    def test_base_documents_are_literal_and_include_deleted_nested_adrs(self):
+        first = Path("docs/decisions/[1].md")
+        second = Path("docs/decisions/archive/1.md")
+        self.write(str(first), "결정\n")
+        self.write(str(second), "old\n")
+        self.write("docs/decisions/README.md", "index")
+        self.write("docs/decisions/archive/extra.txt", "other")
+        self.commit("initial")
+        (self.root / second).unlink()
+        self.write(str(first), "new")
+        self.write("docs/decisions/2.md", "added")
+        self.commit("update")
+        changes = ChangeSet(self.root, "HEAD~1")
+        self.assertEqual(changes.previous_adrs(), {first: "결정\n", second: "old\n"})
+        self.assertEqual(changes.old_text(first), "결정\n")
+        self.assertIsNone(changes.old_text(Path("docs/decisions/2.md")))
+        self.assertEqual(changes.structural, {second, Path("docs/decisions/2.md")})
+        self.assertEqual(changes.dirty, set())
+
+    def test_only_last_path_commit_in_range_can_exempt_clean_changes(self):
+        self.write("outside", "old")
+        base = self.commit("initial\n\nDocs-Exempt: product=outside range")
+        self.write("[a]", "one")
+        self.write("other", "one")
+        self.commit("change\n\nDocs-Exempt: product=사유 하나\nOther: skip\nDocs-Exempt: ci=reason")
+        self.write("other", "two")
+        self.write("a", "two")
+        self.commit("again\n\nDocs-Exempt: product=not a trailer\n\nBody text")
+        changes = ChangeSet(self.root, base)
+        self.assertEqual(changes.trailers(Path("[a]")), ["product=사유 하나", "ci=reason"])
+        self.assertEqual(changes.trailers(Path("other")), [])
+        self.assertEqual(changes.trailers(Path("outside")), [])
+        self.write("[a]", "dirty")
+        self.write("extra", "untracked")
+        changes = ChangeSet(self.root, base)
+        self.assertEqual(changes.dirty, {Path("[a]"), Path("extra")})
+        self.assertEqual(changes.trailers(Path("[a]")), [])
+
+    def test_merge_commit_does_not_hide_the_exemption_of_the_merged_change(self):
+        self.write("file", "one\n" + "middle\n" * 8 + "ten\n")
+        self.commit("initial")
+        self.git("checkout", "-qb", "feature")
+        self.write("file", "ONE\n" + "middle\n" * 8 + "ten\n")
+        self.commit("feature\n\nDocs-Exempt: product=같은 동작")
+        self.git("checkout", "-q", "main")
+        self.write("file", "one\n" + "middle\n" * 8 + "TEN\n")
+        base = self.commit("base moved")
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
+        self.assertEqual(ChangeSet(self.root, base).trailers(Path("file")), ["product=같은 동작"])
+
+    def test_first_push_uses_divergence_or_initial_commit(self):
+        self.write("file", "one")
+        first = self.commit("initial")
+        self.assertIsNone(first_push_base(self.root, "main"))
+        self.write("file", "two")
+        second = self.commit("branch point")
+        self.git("update-ref", "refs/remotes/origin/main", second)
+        self.assertEqual(first_push_base(self.root, "main"), first)
+        self.write("file", "three")
+        self.commit("feature")
+        self.assertEqual(first_push_base(self.root, "main"), second)
+
+
+if __name__ == "__main__":
+    unittest.main()

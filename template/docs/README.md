@@ -1,6 +1,6 @@
 # 문서 목차
 
-문서는 현재 동작의 원문과 시간에 따라 바뀌는 작업 기록을 구분한다. 제품 요구사항, 아키텍처, 운영 절차를 먼저 고치고 작업 계획에서 그 원문으로 연결한다.
+## 현재 계약과 절차
 
 | 경로 | 답하는 질문 |
 |---|---|
@@ -16,6 +16,13 @@
 | [engineering/OMP.md](engineering/OMP.md) | OMP 모델·규칙·역할과 사용자 상태의 경계는 무엇인가? |
 | [operations/SAFETY.md](operations/SAFETY.md) | 어느 환경과 외부 작업까지 허용되는가? |
 | [operations/RUNBOOK.md](operations/RUNBOOK.md) | 실행·배포·복구를 어떻게 수행하는가? |
+
+## 작업별 기록
+
+해당 결정이나 작업을 지정한 경우에만 폴더 안에서 기록을 찾는다. 당시의 관측은 현재 계약이 아니다.
+
+| 경로 | 답하는 질문 |
+|---|---|
 | [decisions/](decisions/) | 어떤 대안을 비교했고 왜 선택했는가? |
 | [plans/active/](plans/active/) | 지금 승인된 범위와 남은 완료 조건은 무엇인가? |
 | [plans/completed/](plans/completed/) | 과거 시도에서 무엇을 확인했고 무엇을 못 했는가? |

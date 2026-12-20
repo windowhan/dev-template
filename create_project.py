@@ -7,7 +7,7 @@ import shutil
 ROOT = Path(__file__).resolve().parent
 STARTERS = ("python-cli", "rust-cli")
 IGNORE = shutil.ignore_patterns(
-    ".git", ".omx", ".runtime", ".DS_Store", ".venv", "__pycache__",
+    ".git", ".omx", ".runtime", ".DS_Store", ".venv", "__pycache__", "node_modules",
     "*.py[cod]", "target", "*.egg-info", "build", "dist", ".pytest_cache",
     ".ruff_cache", ".mypy_cache", ".env", ".env.*", "*.local.toml", "*.local.json",
 )

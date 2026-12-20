@@ -21,6 +21,10 @@ class CreateProjectTest(unittest.TestCase):
         readme = destination / "README.md"
         self.assertTrue(readme.read_text(encoding="utf-8").startswith("# sample-project\n"))
         for path in (
+            "AGENTS.md",
+            "ci/AGENTS.md",
+            "docs/AGENTS.md",
+            "docs/plans/AGENTS.md",
             ".omp/config.yml",
             ".omp/RULES.md",
             "docs/engineering/RESEARCH.md",
@@ -31,13 +35,19 @@ class CreateProjectTest(unittest.TestCase):
             "ci/check_repository_hygiene.py",
             "ci/check_omp.py",
             "ci/check_documentation.py",
+            "ci/check_doc_impact.py",
+            "ci/review_docs.py",
+            ".github/workflows/doc-review.yml",
+            "ci/check_adr.py",
+            "ci/change_set.py",
+            "docs/decisions/README.md",
             "ci/check_ci_layout.py",
             ".github/workflows/quality.yml",
         ):
             self.assertTrue((destination / path).is_file(), path)
         self.assertEqual(
             {path.stem for path in (destination / ".omp/agents").glob("*.md")},
-            {"architect", "architecture-reviewer", "code-reviewer", "documentation",
+            {"architect", "architecture-reviewer", "code-reviewer", "doc-reviewer", "documentation",
              "implementer", "researcher", "test-engineer", "verifier"},
         )
         self.assertFalse((destination / ".omx").exists())
@@ -49,6 +59,8 @@ class CreateProjectTest(unittest.TestCase):
         readme = (destination / "README.md").read_text(encoding="utf-8")
         self.assertEqual(readme.count("python-cli 실행 방법"), 1)
         self.assertEqual(readme.count("rust-cli 실행 방법"), 1)
+        for starter in ("python-cli", "rust-cli"):
+            self.assertTrue((destination / "examples" / starter / "AGENTS.md").is_file())
         self.assertTrue((destination / "examples/python-cli/tests/test_cli.py").is_file())
         self.assertTrue((destination / "examples/rust-cli/tests/cli.rs").is_file())
         self.assertEqual(len(list((destination / ".codex/agents").glob("*.toml"))), 8)
@@ -57,8 +69,9 @@ class CreateProjectTest(unittest.TestCase):
         template = self.root / "template"
         starter = self.root / "examples/python-cli"
         for source in (template, starter):
-            (source / "var").mkdir(parents=True)
-            (source / "var/local-run.json").touch()
+            for runtime in ("var", ".runtime", "node_modules"):
+                (source / runtime).mkdir(parents=True)
+                (source / runtime / "AGENTS.md").write_text("Local only", encoding="utf-8")
         (template / "README.md").write_text("# 새 프로젝트\n", encoding="utf-8")
         (starter / "src").mkdir()
         (starter / "src/var").write_text("source file", encoding="utf-8")
@@ -67,8 +80,9 @@ class CreateProjectTest(unittest.TestCase):
         with patch("create_project.ROOT", self.root):
             create_project(destination, ["python-cli"], False)
 
-        self.assertFalse((destination / "var").exists())
-        self.assertFalse((destination / "examples/python-cli/var").exists())
+        for project in (destination, destination / "examples/python-cli"):
+            for runtime in ("var", ".runtime", "node_modules"):
+                self.assertFalse((project / runtime).exists())
         self.assertTrue((destination / "examples/python-cli/src/var").is_file())
 
     def test_existing_destination_is_rejected_without_modification(self):

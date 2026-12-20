@@ -11,12 +11,24 @@ ROOT_FILES = {
     "README.md",
     "__init__.py",
     "check_ci_layout.py",
+    "change_set.py",
+    "check_adr.py",
+    "check_doc_impact.py",
     "check_documentation.py",
     "check_markdown_links.py",
     "check_omp.py",
     "check_repository_hygiene.py",
+    "review_docs.py",
     "run.py",
 }
+WORKFLOWS = {"quality.yml": "python3 ci/run.py", "doc-review.yml": "python3 ci/review_docs.py"}
+COMPARISON = (
+    "contents: read",
+    "persist-credentials: false",
+    "fetch-depth: 0",
+    "DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}",
+    "DOCS_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
+)
 
 
 def check_ci_layout(root: Path) -> dict[str, int]:
@@ -44,24 +56,31 @@ def check_ci_layout(root: Path) -> dict[str, int]:
     if misplaced_tests:
         errors.append("CI 테스트는 ci/tests/에 둡니다: " + ", ".join(map(str, misplaced_tests)))
 
-    workflow = workflows / "quality.yml"
-    if not workflow.is_file():
-        errors.append(f"필수 품질 워크플로 누락: {workflow.relative_to(root)}")
-    else:
-        body = workflow.read_text(encoding="utf-8")
-        if "python3 ci/run.py" not in body:
-            errors.append(f"{workflow.relative_to(root)}: 로컬과 동일한 python3 ci/run.py를 실행해야 합니다")
-        if "contents: read" not in body:
-            errors.append(f"{workflow.relative_to(root)}: contents: read 권한을 명시해야 합니다")
-        if "persist-credentials: false" not in body:
-            errors.append(f"{workflow.relative_to(root)}: checkout 자격 증명을 보존하지 않아야 합니다")
+    documented = []
+    for name, command in WORKFLOWS.items():
+        workflow = workflows / name
+        relative = workflow.relative_to(root)
+        documented += [command, relative.as_posix()]
+        if not workflow.is_file():
+            errors.append(f"필수 워크플로 누락: {relative}")
+            continue
+        # 주석에 적힌 문자열은 설정이 아니다.
+        body = "\n".join(
+            line.split(" #", 1)[0] for line in workflow.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("#")
+        )
+        for required in (command, *COMPARISON):
+            if required not in body:
+                errors.append(f"{relative}: 로컬과 같은 실행과 비교 기준에 {required!r}가 필요합니다")
+        if "pull_request_target" in body:
+            errors.append(f"{relative}: pull_request_target은 검토 전 변경에 비밀값과 쓰기 권한을 노출합니다")
 
     readme = ci / "README.md"
     if not readme.is_file():
         errors.append("ci/README.md에 검사 목록과 로컬 명령을 기록해야 합니다")
     else:
         body = readme.read_text(encoding="utf-8")
-        for required in ("python3 ci/run.py", ".github/workflows/quality.yml"):
+        for required in documented:
             if required not in body:
                 errors.append(f"ci/README.md에 {required!r} 안내가 없습니다")
 
@@ -81,7 +100,7 @@ def main() -> int:
         result = check_ci_layout(args.root)
     except (OSError, UnicodeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
-    print(f"quality.yml과 CI 배치 확인 (전체 워크플로 {result['workflows']}개)")
+    print(f"필수 워크플로와 CI 배치 확인 (전체 워크플로 {result['workflows']}개)")
     return 0
 
 

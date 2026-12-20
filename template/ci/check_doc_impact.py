@@ -8,10 +8,10 @@ from pathlib import Path
 import re
 
 if __package__:
-    from .change_set import ChangeSet, first_push_base
+    from .change_set import ChangeSet, push_base
     from .check_adr import approved_before, check_adr
 else:
-    from change_set import ChangeSet, first_push_base
+    from change_set import ChangeSet, push_base
     from check_adr import approved_before, check_adr
 
 
@@ -76,7 +76,7 @@ def exemption_source(changes: ChangeSet, local: dict[str, str]):
         if path in changes.dirty:
             return local
         if path not in committed:
-            committed[path] = exemptions(changes.trailers(path))
+            committed[path] = exemptions(changes.exempt_lines(path))
         return committed[path]
 
     return lookup
@@ -145,9 +145,7 @@ def compared_changes(root: Path, base: str | None, exempt: list[str]) -> ChangeS
     if "DOCS_BASE" in os.environ:
         if base is not None or exempt or not os.environ["DOCS_BASE"]:
             raise ValueError("CI에서는 DOCS_BASE만 사용하고 로컬 면제를 허용하지 않습니다")
-        base = os.environ["DOCS_BASE"]
-        if base == "0" * 40:
-            base = first_push_base(root, os.environ.get("DOCS_DEFAULT_BRANCH", "main"))
+        base = push_base(root, os.environ["DOCS_BASE"], os.environ.get("DOCS_DEFAULT_BRANCH", "main"))
     return ChangeSet(root, base)
 
 

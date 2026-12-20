@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from ci.change_set import ChangeSet, first_push_base
+from ci.change_set import ChangeSet, push_base
 
 
 class ChangeSetTest(unittest.TestCase):
@@ -103,16 +103,33 @@ class ChangeSetTest(unittest.TestCase):
         self.commit("change\n\nDocs-Exempt: product=사유 하나\nOther: skip\nDocs-Exempt: ci=reason")
         self.write("other", "two")
         self.write("a", "two")
-        self.commit("again\n\nDocs-Exempt: product=not a trailer\n\nBody text")
+        self.commit("again\n\n본문에서 Docs-Exempt: product=줄 머리가 아닌 언급은 선언이 아니다")
         changes = ChangeSet(self.root, base)
-        self.assertEqual(changes.trailers(Path("[a]")), ["product=사유 하나", "ci=reason"])
-        self.assertEqual(changes.trailers(Path("other")), [])
-        self.assertEqual(changes.trailers(Path("outside")), [])
+        self.assertEqual(changes.exempt_lines(Path("[a]")), ["product=사유 하나", "ci=reason"])
+        self.assertEqual(changes.exempt_lines(Path("other")), [])
+        self.assertEqual(changes.exempt_lines(Path("outside")), [])
         self.write("[a]", "dirty")
         self.write("extra", "untracked")
         changes = ChangeSet(self.root, base)
         self.assertEqual(changes.dirty, {Path("[a]"), Path("extra")})
-        self.assertEqual(changes.trailers(Path("[a]")), [])
+        self.assertEqual(changes.exempt_lines(Path("[a]")), [])
+
+    def test_exemptions_survive_the_messages_github_writes_for_squash_merges(self):
+        self.write("file", "one")
+        base = self.commit("initial")
+        self.write("file", "two")
+        # 커밋 하나짜리 PR: Co-authored-by 문단이 뒤에 붙어 사유가 Git trailer 블록 밖으로 밀려난다.
+        self.commit("정리 (#4)\n\nDocs-Exempt: product=동작 동일\n\nCo-authored-by: Test <test@example.invalid>")
+        self.assertEqual(ChangeSet(self.root, base).exempt_lines(Path("file")), ["product=동작 동일"])
+        self.write("file", "three")
+        # 커밋 여러 개짜리 PR: 커밋 메시지를 목록으로 이어 붙인다.
+        self.commit(
+            "PR 제목 (#7)\n\n* 첫 변경\n\n설명\n\nDocs-Exempt: product=첫 사유\n\n* 둘째 변경\n\n"
+            "Docs-Exempt: ci=둘째 사유\n\n---------\n\nCo-authored-by: Test <test@example.invalid>"
+        )
+        self.assertEqual(
+            ChangeSet(self.root, base).exempt_lines(Path("file")), ["product=첫 사유", "ci=둘째 사유"],
+        )
 
     def test_merge_commit_does_not_hide_the_exemption_of_the_merged_change(self):
         self.write("file", "one\n" + "middle\n" * 8 + "ten\n")
@@ -124,19 +141,29 @@ class ChangeSetTest(unittest.TestCase):
         self.write("file", "one\n" + "middle\n" * 8 + "TEN\n")
         base = self.commit("base moved")
         self.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
-        self.assertEqual(ChangeSet(self.root, base).trailers(Path("file")), ["product=같은 동작"])
+        self.assertEqual(ChangeSet(self.root, base).exempt_lines(Path("file")), ["product=같은 동작"])
 
-    def test_first_push_uses_divergence_or_initial_commit(self):
+    def test_push_without_a_usable_previous_commit_is_compared_from_the_fork_point(self):
+        new_ref = "0" * 40
         self.write("file", "one")
         first = self.commit("initial")
-        self.assertIsNone(first_push_base(self.root, "main"))
+        self.assertEqual(push_base(self.root, new_ref, "main"), first)
         self.write("file", "two")
-        second = self.commit("branch point")
+        second = self.commit("default branch tip")
         self.git("update-ref", "refs/remotes/origin/main", second)
-        self.assertEqual(first_push_base(self.root, "main"), first)
+        # 기본 브랜치 자체의 최초 푸시는 분기점이 없어 첫 커밋 이후를 검사한다.
+        self.assertEqual(push_base(self.root, new_ref, "main"), first)
+        # 이미 기본 브랜치에 있는 커밋을 가리키는 태그(분리된 HEAD)와 새 브랜치에는 비교할 변경이 없다.
+        self.git("checkout", "-q", "--detach")
+        self.assertEqual(push_base(self.root, new_ref, "main"), second)
+        self.git("checkout", "-qb", "feature")
+        self.assertEqual(push_base(self.root, new_ref, "main"), second)
         self.write("file", "three")
-        self.commit("feature")
-        self.assertEqual(first_push_base(self.root, "main"), second)
+        third = self.commit("feature")
+        self.assertEqual(push_base(self.root, new_ref, "main"), second)
+        # 직전 커밋이 남아 있으면 그대로 쓰고, 강제 푸시로 사라졌으면 분기점으로 돌아간다.
+        self.assertEqual(push_base(self.root, third, "main"), third)
+        self.assertEqual(push_base(self.root, "1" * 40, "main"), second)
 
 
 if __name__ == "__main__":

@@ -151,6 +151,16 @@ def _criteria(role: str) -> str:
     return body
 
 
+def _failure_reason(stderr: str) -> str:
+    """omp가 남긴 오류 문장. 들여 쓴 스택과 소스 발췌는 원인이 아니므로 건너뛴다."""
+    lines = [
+        line.strip() for line in stderr.splitlines()
+        if line[:1].strip() and not line.split(" |", 1)[0].isdigit()
+    ]
+    errors = [line for line in lines if line.lower().startswith("error:")]
+    return (errors or lines or ["사유 없음"])[-1]
+
+
 def ask_reviewer(system_prompt: str, config: str | None) -> list[dict[str, str]]:
     """빈 임시 디렉터리에서 도구 없는 OMP 프로세스에 판정을 맡긴다. 저장소의 파일·지침·설정은 닿지 않는다."""
     with TemporaryDirectory() as scratch:
@@ -175,8 +185,7 @@ def ask_reviewer(system_prompt: str, config: str | None) -> list[dict[str, str]]
         except subprocess.TimeoutExpired as error:
             raise ValueError(f"omp가 {TIMEOUT}초 안에 끝나지 않았습니다") from error
     if result.returncode:
-        reason = (result.stderr.strip().splitlines() or ["사유 없음"])[-1]
-        raise ValueError(f"omp 종료 코드 {result.returncode}: {reason}")
+        raise ValueError(f"omp 종료 코드 {result.returncode}: {_failure_reason(result.stderr)}")
     try:
         reviews = json.loads(result.stdout)["reviews"]
     except (ValueError, KeyError, TypeError) as error:

@@ -31,6 +31,7 @@ call = {{
     "config": pathlib.Path(option["--config"]).read_text(encoding="utf-8") if "--config" in option else None,
 }}
 (state / "call.json").write_text(json.dumps(call), encoding="utf-8")
+sys.stderr.write((state / "stderr").read_text(encoding="utf-8"))
 sys.stdout.write((state / "stdout").read_text(encoding="utf-8"))
 sys.exit(int((state / "exit").read_text()))
 """
@@ -87,13 +88,14 @@ class ReviewDocsTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", message)
 
-    def review(self, reviews=(), *exempt, base="baseline", exit_code=0, stdout=None):
+    def review(self, reviews=(), *exempt, base="baseline", exit_code=0, stdout=None, stderr=""):
         """(종료 코드, 출력, 리뷰어가 받은 호출 또는 None)"""
         call = self.state / "call.json"
         call.unlink(missing_ok=True)
         body = json.dumps({"reviews": list(reviews)}) if stdout is None else stdout
         (self.state / "stdout").write_text(body, encoding="utf-8")
         (self.state / "exit").write_text(str(exit_code))
+        (self.state / "stderr").write_text(stderr, encoding="utf-8")
         output = StringIO()
         with redirect_stdout(output):
             status = review_docs.review(self.root, ChangeSet(self.root, base), list(exempt))
@@ -174,6 +176,19 @@ class ReviewDocsTest(unittest.TestCase):
             status, output, call = self.review([finding()])
         self.assertEqual((status, call), (0, None))
         self.assertIn("경고: 문서 의미 리뷰 건너뜀", output)
+
+    def test_failed_reviewer_warning_names_the_error_not_a_stack_frame(self):
+        crash = (
+            "Working...\n14989 |         throw new Zr(`No API key found`)\n                    ^\n"
+            "error: No API key found for openrouter.\n\nUse /login or set an API key\n"
+            "      at #run (cli.js:14989:21)\n"
+        )
+        rejected = "Working...\n401 User not found.\n"
+        for stderr, reason in ((crash, "error: No API key found for openrouter."), (rejected, "401 User not found.")):
+            with self.subTest(reason=reason):
+                status, output, _ = self.review(exit_code=1, stderr=stderr)
+                self.assertEqual(status, 0)
+                self.assertIn(f"omp 종료 코드 1: {reason}", output)
 
     def test_preparation_problems_warn_without_using_changed_criteria(self):
         status, output, call = self.review([finding()], base="without-role")

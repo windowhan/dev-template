@@ -27,6 +27,9 @@ REQUIRED = {
 }
 INDEX_ROW = re.compile(r"^\|\s*\[[^\]]+\]\(([^\s()]+)\)\s*\|\s*[^\s|][^|]*\|\s*$")
 INLINE_CODE = re.compile(r"(`+).*?\1")
+RULES_LIMIT = 1024
+GUIDE_LIMIT = 1536
+CHAIN_LIMIT = 4096
 
 
 def _inventory(root: Path, errors: list[str]) -> set[Path]:
@@ -72,7 +75,7 @@ def _check_context(guides: dict[Path, str], errors: list[str]) -> int:
     sizes = {}
     instructions = {}
     for path, body in guides.items():
-        limit = 768 if path == RULES else 1536
+        limit = RULES_LIMIT if path == RULES else GUIDE_LIMIT
         sizes[path] = len(body.encode("utf-8"))
         if sizes[path] > limit:
             errors.append(f"{path}: {sizes[path]}바이트, 지침 한도 {limit}바이트 초과")
@@ -90,8 +93,8 @@ def _check_context(guides: dict[Path, str], errors: list[str]) -> int:
             size += sizes[ancestor]
             for line in sorted(instructions[path] & instructions[ancestor]):
                 errors.append(f"{path}: {ancestor}와 지침 중복: {line}")
-        if size > 4096:
-            errors.append(f"{path}: 경로 지침 합계 {size}바이트, 4096바이트 초과")
+        if size > CHAIN_LIMIT:
+            errors.append(f"{path}: 경로 지침 합계 {size}바이트, {CHAIN_LIMIT}바이트 초과")
         peak = max(peak, size)
     return peak
 

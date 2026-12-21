@@ -19,6 +19,8 @@ URL = re.compile(r"https?://\S")
 RUST_RAW_STRING = re.compile(r'(?<![0-9A-Za-z_])[bc]?r(#*)"')
 YAML_BLOCK_SCALAR = re.compile(r"(?:^|\s)[|>](?:[+-]?([1-9])?|([1-9])[+-]?)$")
 YAML_SCALAR_OPENERS = ":-[{,?"
+YAML_RUN_KEY = re.compile(r"(?:^|[\s-])run:\s*$")
+SHELL_HEREDOC = re.compile(r"<<(-?)\s*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z_][^\s;|&<>()'\"\\]*))")
 TOML_QUOTES = ('"""', "'''", '"', "'")
 Comment = tuple[int, str]
 
@@ -108,6 +110,61 @@ def toml_comments(text: str) -> Iterator[Comment]:
         index = end
 
 
+def shell_comments(lines: list[str]) -> Iterator[Comment]:
+    contexts: list[str] = []
+    heredocs: list[tuple[str, str]] = []
+    for number, raw in enumerate(lines):
+        line = raw.rstrip("\r")
+        if heredocs:
+            tabs, delimiter = heredocs[0]
+            if (line.lstrip("\t") if tabs else line) == delimiter:
+                del heredocs[0]
+            continue
+        index = 0
+        while index < len(line):
+            char = line[index]
+            context = contexts[-1] if contexts else ""
+            if char == "\\" and context != "'":
+                index += 2
+            elif context in ("'", "$'"):
+                if char == "'":
+                    contexts.pop()
+                index += 1
+            elif context == '"':
+                if char == '"':
+                    contexts.pop()
+                elif line.startswith("$(", index):
+                    contexts.append("(")
+                    index += 1
+                index += 1
+            elif char == "#" and (index == 0 or line[index - 1] in " \t"):
+                yield number, line[index:]
+                break
+            elif line.startswith("$'", index):
+                contexts.append("$'")
+                index += 2
+            elif char in "'\"":
+                contexts.append(char)
+                index += 1
+            elif context == "(" and char in "()":
+                if char == "(":
+                    contexts.append("(")
+                else:
+                    contexts.pop()
+                index += 1
+            elif line.startswith("<<<", index):
+                index += 3
+            elif (
+                line.startswith("<<", index)
+                and line.count("$((", 0, index) <= line.count("))", 0, index)
+                and (heredoc := SHELL_HEREDOC.match(line, index))
+            ):
+                heredocs.append((heredoc[1], heredoc[2] or heredoc[3] or heredoc[4]))
+                index = heredoc.end()
+            else:
+                index += 1
+
+
 def _opens_yaml_scalar(prefix: str) -> bool:
     before = prefix.rstrip()
     return not before or before[-1] in YAML_SCALAR_OPENERS or before.split()[-1][0] in "!&"
@@ -120,9 +177,15 @@ def _yaml_block_parent(line: str) -> int:
     return indent + (entries.rstrip().rfind("-") if scalar_is_entry else len(entries))
 
 
+def _run_block_comments(script: list[Comment], margin: int | None) -> Iterator[Comment]:
+    for offset, comment in shell_comments([line[margin:] for _, line in script]):
+        yield script[offset][0], comment
+
+
 def yaml_comments(text: str) -> Iterator[Comment]:
     quote = ""
     block: tuple[int, int | None] | None = None
+    script: list[Comment] | None = None
     for number, line in enumerate(text.split("\n"), 1):
         indent = len(line) - len(line.lstrip(" "))
         if block is not None:
@@ -131,8 +194,12 @@ def yaml_comments(text: str) -> Iterator[Comment]:
             if blank or indent >= (parent + 1 if content is None else content):
                 if content is None and not blank:
                     block = (parent, indent)
+                if script is not None:
+                    script.append((number, line))
                 continue
-            block = None
+            if script:
+                yield from _run_block_comments(script, content)
+            block = script = None
         comment = -1
         index = 0
         while index < len(line) and comment < 0:
@@ -161,6 +228,9 @@ def yaml_comments(text: str) -> Iterator[Comment]:
             parent = _yaml_block_parent(code)
             width = header[1] or header[2]
             block = (parent, parent + int(width) if width else None)
+            script = [] if YAML_RUN_KEY.search(code[:header.start()]) else None
+    if block is not None and script:
+        yield from _run_block_comments(script, block[1])
 
 
 SCANNERS: dict[str, Callable[[str], Iterator[Comment]]] = {

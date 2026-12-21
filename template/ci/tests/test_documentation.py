@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from ci.check_documentation import check_documentation
+from ci.check_documentation import CHAIN_LIMIT, GUIDE_LIMIT, RULES_LIMIT, check_documentation
 
 
 class DocumentationTest(unittest.TestCase):
@@ -126,20 +126,23 @@ class DocumentationTest(unittest.TestCase):
             self.assertIn(name, str(caught.exception))
 
     def test_budget_counts_utf8_and_only_the_current_ancestor_chain(self):
-        self.write(".omp/RULES.md", "가" * 256)
-        self.write("AGENTS.md", "나" * 512)
-        self.write("docs/AGENTS.md", "다" * 512)
+        def filled(korean: str, size: int) -> str:
+            return korean * (size // 3) + "x" * (size % 3)
+
+        self.write(".omp/RULES.md", filled("가", RULES_LIMIT))
+        self.write("AGENTS.md", filled("나", GUIDE_LIMIT))
+        self.write("docs/AGENTS.md", filled("다", CHAIN_LIMIT - RULES_LIMIT - GUIDE_LIMIT - 256))
         self.write("docs/plans/AGENTS.md", "x" * 256)
-        self.assertEqual(check_documentation(self.root)["peak_bytes"], 4096)
+        self.assertEqual(check_documentation(self.root)["peak_bytes"], CHAIN_LIMIT)
         self.append("docs/plans/AGENTS.md", "x")
-        with self.assertRaisesRegex(ValueError, "경로 지침 합계 4097"):
+        with self.assertRaisesRegex(ValueError, f"경로 지침 합계 {CHAIN_LIMIT + 1}"):
             check_documentation(self.root)
         self.append(".omp/RULES.md", "x")
         self.append("AGENTS.md", "x")
         with self.assertRaises(ValueError) as caught:
             check_documentation(self.root)
-        self.assertIn("지침 한도 768", str(caught.exception))
-        self.assertIn("지침 한도 1536", str(caught.exception))
+        self.assertIn(f"{RULES_LIMIT + 1}바이트, 지침 한도 {RULES_LIMIT}", str(caught.exception))
+        self.assertIn(f"{GUIDE_LIMIT + 1}바이트, 지침 한도 {GUIDE_LIMIT}", str(caught.exception))
 
 
 if __name__ == "__main__":

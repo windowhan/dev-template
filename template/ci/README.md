@@ -36,7 +36,7 @@ fork에서 온 PR에는 두 워크플로의 `pull_request` 실행만 해당한�
 `python3 ci/check_documentation.py`는 Git이나 OMP 인증 없이 실행할 수 있다.
 
 - 루트·`ci/`·`docs/`·`docs/plans/` 및 코드가 있는 `src/`, `apps/*/`, `packages/*/`, `examples/*/` 경계에 `AGENTS.md`를 둔다. 경로 특유의 제약과 검증 방법을 적고 상세 설명은 링크한다. 모든 하위 폴더에 만들 필요는 없다.
-- UTF-8 기준 `.omp/RULES.md`는 768바이트, 각 `AGENTS.md`는 1,536바이트, 고정 규칙과 한 경로의 상위 지침 합계는 4,096바이트 이하다. 제목뿐인 지침, 같은 경로에서 공백을 정리한 뒤 같은 지시문 줄, 본문 자동 삽입과 지침을 가리는 별도 설정은 허용하지 않는다.
+- UTF-8 기준 `.omp/RULES.md`는 1,024바이트, 각 `AGENTS.md`는 1,536바이트, 고정 규칙과 한 경로의 상위 지침 합계는 4,096바이트 이하다. 한도는 `check_documentation.py`의 `RULES_LIMIT`, `GUIDE_LIMIT`, `CHAIN_LIMIT` 상수다. 제목뿐인 지침, 같은 경로에서 공백을 정리한 뒤 같은 지시문 줄, 본문 자동 삽입과 지침을 가리는 별도 설정은 허용하지 않는다.
 - [문서 편집 기준](../docs/AGENTS.md)에 따라 원문마다 색인 행을 하나 둔다. 일반 문서는 진입점에서 링크로 찾을 수 있어야 한다. OMP가 경로로 찾는 지침과 역할 파일도 발신 링크는 검사한다.
 
 ## 주석 검사
@@ -46,7 +46,7 @@ fork에서 온 PR에는 두 워크플로의 `pull_request` 실행만 해당한�
 - 주석은 줄마다 `http://` 또는 `https://` URL이 있어야 한다. 같은 줄에 짧은 설명을 덧붙일 수 있고, 여러 줄 주석도 줄마다 검사한다. Rust의 `///` 문서 주석도 주석이다.
 - Python의 docstring과 문자열만 있는 문장은 URL이 있어도 허용하지 않는다. `--help` 설명처럼 실행 중에 쓰는 문구는 상수에 담는다.
 - 첫 줄의 `#!`만 주석으로 보지 않는다. `# noqa`, `# type: ignore` 같은 도구 지시에도 같은 줄에 근거 URL을 단다.
-- 검사 대상은 `.py`, `.rs`, `.toml`, `.yml`, `.yaml` 파일이다. YAML 블록 스칼라(`run: |`) 안의 스크립트, Markdown, lock 파일과 그 밖의 확장자는 검사하지 않는다.
+- 검사 대상은 `.py`, `.rs`, `.toml`, `.yml`, `.yaml` 파일이다. YAML에서 `run:` 키의 블록 스칼라는 셸 스크립트로 읽어 그 안의 `#` 주석도 검사한다. 따옴표 안과 heredoc 본문은 주석으로 보지 않는다. 다른 키의 블록 스칼라, 셸 스크립트 파일, Markdown, lock 파일과 그 밖의 확장자는 검사하지 않는다.
 - 다른 언어를 쓰기 시작하면 `check_comments.py`의 `SCANNERS`에 그 언어의 주석을 찾는 함수를 추가하고, 문자열 안의 주석 기호를 포함한 사례를 `ci/tests/test_comments.py`에 넣는다. 그 전까지 해당 언어는 [리뷰](../docs/engineering/REVIEW.md)에서 확인한다.
 
 ## 문서 영향 검사

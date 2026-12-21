@@ -99,7 +99,7 @@ class CommentsTest(unittest.TestCase):
             "    name: 내용 없는 블록 다음 # 주석",
             "# 줄 전체 주석",
         ])
-        self.assertEqual(self.flagged(workflow), [1, 12, 16, 17])
+        self.assertEqual(self.flagged(workflow), [1, 9, 12, 16, 17])
         (self.root / workflow).unlink()
         self.write("config.yaml", [
             'text: "첫 줄',
@@ -108,6 +108,35 @@ class CommentsTest(unittest.TestCase):
             "key: !!str 'tag # 안' # 밖",
         ])
         self.assertEqual(self.flagged("config.yaml"), [3, 4])
+
+    def test_shell_comments_in_run_blocks_are_found_outside_quotes_and_heredocs(self):
+        workflow = ".github/workflows/build.yml"
+        self.write(workflow, [
+            "steps:",
+            "  - run: |",
+            "      # 설명",
+            "      echo \"# 따옴표 안\" '# 작은따옴표 안' # 뒤따르는 설명",
+            "      echo $# ${#items[@]} ${name#prefix} a#b \\# 이스케이프",
+            "      echo \"$(basename \"a # b\")\"  # https://example.com/why",
+            "      cat <<'EOF' > notes.txt",
+            "      # heredoc 본문",
+            "      EOF",
+            "      text=\"여러 줄",
+            "      # 따옴표가 열린 줄",
+            "      끝\"",
+            "      value=$'it\\'s # ansi'; echo done # 끝난 뒤",
+            "      mask=$(( 1 << bits )) # 시프트 뒤",
+            "      sort <<< \"here-string # 따옴표 안\" # 뒤",
+            "    name: 다음 키",
+            "  - uses: actions/github-script@abc",
+            "    with:",
+            "      script: |",
+            "        # run이 아닌 블록",
+            "  - run: >-",
+            "      echo folded",
+            "      # 접힌 블록의 주석",
+        ])
+        self.assertEqual(self.flagged(workflow), [3, 4, 13, 14, 15, 23])
 
     def test_toml_comments_ignore_every_string_form(self):
         self.write("pyproject.toml", [

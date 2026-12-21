@@ -1,5 +1,3 @@
-"""프로젝트 생성기의 배포 경계와 선택 항목을 검증한다."""
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -35,6 +33,7 @@ class CreateProjectTest(unittest.TestCase):
             "ci/check_repository_hygiene.py",
             "ci/check_omp.py",
             "ci/check_documentation.py",
+            "ci/check_comments.py",
             "ci/check_doc_impact.py",
             "ci/review_docs.py",
             ".github/workflows/doc-review.yml",

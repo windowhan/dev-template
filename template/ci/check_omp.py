@@ -1,5 +1,3 @@
-"""프로젝트 OMP 설정, 고정 규칙과 역할 파일의 최소 계약을 검사한다."""
-
 from __future__ import annotations
 
 import argparse
@@ -7,6 +5,7 @@ from pathlib import Path
 import re
 
 
+DESCRIPTION = "프로젝트 OMP 설정, 고정 규칙과 역할 파일의 최소 계약을 검사한다."
 MODEL_ROLES = {
     "default",
     "task",
@@ -83,7 +82,7 @@ def check_omp(root: Path) -> dict[str, int]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
     try:

@@ -1,5 +1,3 @@
-"""격리한 Git 이력에서 문서 변경 범위와 면제 근거를 검증한다."""
-
 import os
 from pathlib import Path
 import subprocess
@@ -118,11 +116,9 @@ class ChangeSetTest(unittest.TestCase):
         self.write("file", "one")
         base = self.commit("initial")
         self.write("file", "two")
-        # 커밋 하나짜리 PR: Co-authored-by 문단이 뒤에 붙어 사유가 Git trailer 블록 밖으로 밀려난다.
         self.commit("정리 (#4)\n\nDocs-Exempt: product=동작 동일\n\nCo-authored-by: Test <test@example.invalid>")
         self.assertEqual(ChangeSet(self.root, base).exempt_lines(Path("file")), ["product=동작 동일"])
         self.write("file", "three")
-        # 커밋 여러 개짜리 PR: 커밋 메시지를 목록으로 이어 붙인다.
         self.commit(
             "PR 제목 (#7)\n\n* 첫 변경\n\n설명\n\nDocs-Exempt: product=첫 사유\n\n* 둘째 변경\n\n"
             "Docs-Exempt: ci=둘째 사유\n\n---------\n\nCo-authored-by: Test <test@example.invalid>"
@@ -151,9 +147,7 @@ class ChangeSetTest(unittest.TestCase):
         self.write("file", "two")
         second = self.commit("default branch tip")
         self.git("update-ref", "refs/remotes/origin/main", second)
-        # 기본 브랜치 자체의 최초 푸시는 분기점이 없어 첫 커밋 이후를 검사한다.
         self.assertEqual(push_base(self.root, new_ref, "main"), first)
-        # 이미 기본 브랜치에 있는 커밋을 가리키는 태그(분리된 HEAD)와 새 브랜치에는 비교할 변경이 없다.
         self.git("checkout", "-q", "--detach")
         self.assertEqual(push_base(self.root, new_ref, "main"), second)
         self.git("checkout", "-qb", "feature")
@@ -161,7 +155,6 @@ class ChangeSetTest(unittest.TestCase):
         self.write("file", "three")
         third = self.commit("feature")
         self.assertEqual(push_base(self.root, new_ref, "main"), second)
-        # 직전 커밋이 남아 있으면 그대로 쓰고, 강제 푸시로 사라졌으면 분기점으로 돌아간다.
         self.assertEqual(push_base(self.root, third, "main"), third)
         self.assertEqual(push_base(self.root, "1" * 40, "main"), second)
 

@@ -1,5 +1,3 @@
-"""CI 파일 배치와 워크플로 계약을 검증한다."""
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

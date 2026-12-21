@@ -1,5 +1,3 @@
-"""Git 변경별 담당 문서 갱신 또는 해당 변경의 면제 사유를 검증한다."""
-
 from __future__ import annotations
 
 import argparse
@@ -15,13 +13,13 @@ else:
     from check_adr import approved_before, check_adr
 
 
+DESCRIPTION = "Git 변경별 담당 문서 갱신 또는 해당 변경의 면제 사유를 검증한다."
 ARCHITECTURE = Path("ARCHITECTURE.md")
 DECISIONS = Path("docs/decisions")
 MANIFESTS = {"Cargo.toml", "pyproject.toml", "package.json", "go.mod", "requirements.txt"}
 
 
 def _owners(path: Path, structural: bool):
-    """파일별로 필요한 (면제 범위, 담당 원문)을 반환한다. 미분류 코드는 제품으로 본다."""
     area = path.parts[0]
     if path.parts[:2] == (".omp", "agents"):
         yield "roles", Path(".omp/README.md")
@@ -57,7 +55,6 @@ def _updated(root: Path, changes: ChangeSet, doc: Path) -> bool:
 
 
 def exemptions(values: list[str]) -> dict[str, str]:
-    """`범위=사유` 목록을 범위별 사유로 바꾼다."""
     reasons = {}
     for value in values:
         scope, _, reason = value.partition("=")
@@ -69,7 +66,6 @@ def exemptions(values: list[str]) -> dict[str, str]:
 
 
 def exemption_source(changes: ChangeSet, local: dict[str, str]):
-    """경로별 유효 면제를 찾는다. 미커밋 변경은 로컬 인수, 커밋된 변경은 그 파일의 마지막 커밋만 본다."""
     committed: dict[Path, dict[str, str]] = {}
 
     def lookup(path: Path) -> dict[str, str]:
@@ -83,7 +79,6 @@ def exemption_source(changes: ChangeSet, local: dict[str, str]):
 
 
 def impact_scopes(root: Path, changes: ChangeSet) -> tuple[dict[tuple[str, Path], set[Path]], set[Path]]:
-    """(면제 범위, 담당 원문)별 변경 경로와 이번 비교에서 내용이 달라진 원문을 반환한다."""
     required: dict[tuple[str, Path], set[Path]] = {}
     for path in changes.paths:
         for owner in _owners(path, path in changes.structural):
@@ -97,7 +92,6 @@ def impact_scopes(root: Path, changes: ChangeSet) -> tuple[dict[tuple[str, Path]
 
 
 def check_impact(root: Path, changes: ChangeSet, exempt: list[str]) -> dict[str, int]:
-    """문서 증거는 전체 diff, 면제 근거는 변경한 각 파일의 마지막 커밋에만 적용한다."""
     local = exemptions(exempt)
     previous = None
     if any(p.is_relative_to(DECISIONS) and p.name != "README.md" for p in changes.paths):
@@ -141,7 +135,6 @@ def cli_parser(description: str | None) -> argparse.ArgumentParser:
 
 
 def compared_changes(root: Path, base: str | None, exempt: list[str]) -> ChangeSet:
-    """로컬은 --base, CI는 DOCS_BASE로 비교 범위를 정한다."""
     if "DOCS_BASE" in os.environ:
         if base is not None or exempt or not os.environ["DOCS_BASE"]:
             raise ValueError("CI에서는 DOCS_BASE만 사용하고 로컬 면제를 허용하지 않습니다")
@@ -150,7 +143,7 @@ def compared_changes(root: Path, base: str | None, exempt: list[str]) -> ChangeS
 
 
 def main() -> int:
-    parser = cli_parser(__doc__)
+    parser = cli_parser(DESCRIPTION)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     try:

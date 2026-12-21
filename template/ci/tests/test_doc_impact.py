@@ -1,5 +1,3 @@
-"""실제 Git diff에서 담당 원문과 승인·면제 근거의 유효 범위를 확인한다."""
-
 import os
 from pathlib import Path
 import subprocess

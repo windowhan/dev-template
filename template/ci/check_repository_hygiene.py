@@ -1,10 +1,11 @@
-"""현재 Git worktree의 기준 브랜치 포함 여부와 미추적 파일을 검사한다."""
-
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 import subprocess
+
+
+DESCRIPTION = "현재 Git worktree의 기준 브랜치 포함 여부와 미추적 파일을 검사한다."
 
 
 def _git(root: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -54,7 +55,7 @@ def check_repository_hygiene(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--target", help="먼저 fetch한 기준 ref 또는 commit")
     parser.add_argument("--workspace", action="store_true", help="비무시 미추적 파일도 실패 처리")

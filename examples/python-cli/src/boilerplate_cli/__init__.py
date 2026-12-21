@@ -1,5 +1,3 @@
-"""Reusable standard-library CLI example."""
-
 from .application import RunSummary, run_pipeline
 from .config import PipelineConfig
 

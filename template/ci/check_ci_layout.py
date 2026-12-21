@@ -1,11 +1,10 @@
-"""CI 파일 배치와 로컬/Actions 검증 진입점의 일치를 검사한다."""
-
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
 
+DESCRIPTION = "CI 파일 배치와 로컬/Actions 검증 진입점의 일치를 검사한다."
 ROOT_FILES = {
     "AGENTS.md",
     "README.md",
@@ -13,6 +12,7 @@ ROOT_FILES = {
     "check_ci_layout.py",
     "change_set.py",
     "check_adr.py",
+    "check_comments.py",
     "check_doc_impact.py",
     "check_documentation.py",
     "check_markdown_links.py",
@@ -64,7 +64,6 @@ def check_ci_layout(root: Path) -> dict[str, int]:
         if not workflow.is_file():
             errors.append(f"필수 워크플로 누락: {relative}")
             continue
-        # 주석에 적힌 문자열은 설정이 아니다.
         body = "\n".join(
             line.split(" #", 1)[0] for line in workflow.read_text(encoding="utf-8").splitlines()
             if not line.lstrip().startswith("#")
@@ -93,7 +92,7 @@ def check_ci_layout(root: Path) -> dict[str, int]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
     try:

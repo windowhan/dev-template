@@ -54,10 +54,6 @@ impl Summary {
     }
 }
 
-/// Executes the CLI through the same entry point used by the binary.
-///
-/// Injected input and output make the full command path testable without a
-/// subprocess. Arguments may still contain non-UTF-8 file paths.
 pub fn run<I, S, R, W>(args: I, mut input: R, output: &mut W) -> Result<(), CliError>
 where
     I: IntoIterator<Item = S>,

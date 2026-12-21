@@ -1,9 +1,8 @@
-"""독립된 새 디렉터리에 개발 템플릿과 선택한 예시를 복사한다."""
-
 import argparse
 from pathlib import Path
 import shutil
 
+DESCRIPTION = "독립된 새 디렉터리에 개발 템플릿과 선택한 예시를 복사한다."
 ROOT = Path(__file__).resolve().parent
 STARTERS = ("python-cli", "rust-cli")
 IGNORE = shutil.ignore_patterns(
@@ -51,7 +50,7 @@ def create_project(destination: Path, starters: list[str]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("destination", type=Path, help="기존 상위 폴더 아래 만들 새 디렉터리")
     parser.add_argument("--starter", action="append", choices=STARTERS, default=[],
                         help="추가할 실행 예시. 여러 번 지정할 수 있습니다.")

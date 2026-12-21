@@ -1,5 +1,3 @@
-"""프로젝트별 OMP 역할 정의와 모델 설정을 검증한다."""
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

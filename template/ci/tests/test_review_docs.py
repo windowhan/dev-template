@@ -1,5 +1,3 @@
-"""리뷰 자료 조립, 리뷰어 격리, 인용 검증과 차단 정책을 실제 Git 변경과 가짜 omp로 확인한다."""
-
 from contextlib import redirect_stdout
 from io import StringIO
 import json
@@ -16,10 +14,8 @@ from ci import review_docs
 from ci.change_set import ChangeSet
 
 
-# Windows 줄 끝으로 저장된 역할 파일도 같은 기준으로 읽혀야 한다.
 ROLE = "---\r\nname: doc-reviewer\r\ndescription: 판정\r\ntools: read\r\n---\r\n\r\n기준 시점의 리뷰 기준.\r\n"
 CONFIG = "modelRoles:\n  reviewer: baseline/model\n"
-# 받은 호출과 임시 파일 내용을 기록하고 준비된 출력과 종료 코드를 돌려주는 omp 대역.
 FAKE_OMP = """#!{python}
 import json, os, pathlib, sys
 state = pathlib.Path(os.environ["FAKE_OMP_STATE"])
@@ -89,7 +85,6 @@ class ReviewDocsTest(unittest.TestCase):
         self.git("commit", "-qm", message)
 
     def review(self, reviews=(), *exempt, base="baseline", exit_code=0, stdout=None, stderr=""):
-        """(종료 코드, 출력, 리뷰어가 받은 호출 또는 None)"""
         call = self.state / "call.json"
         call.unlink(missing_ok=True)
         body = json.dumps({"reviews": list(reviews)}) if stdout is None else stdout
@@ -240,7 +235,7 @@ class ReviewDocsTest(unittest.TestCase):
         self.write("big.py", "\n".join(f"v{number} = {number}" for number in range(200)))
         self.commit("add module")
         self.write("new_module.py", "VALUE = 1\n")
-        self.write(".gitattributes", "app.py -diff\n")  # 변경이 자신의 diff를 숨기려는 경우
+        self.write(".gitattributes", "app.py -diff\n")
         with patch.object(review_docs, "MATERIAL_LIMIT", 600):
             first, second = (self.review([finding("consistent")])[2]["system"] for _ in range(2))
         mark = re.search(r"<(review-[0-9a-f]{16})>", first)[1]

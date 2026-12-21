@@ -1,5 +1,3 @@
-"""ADR 양식, 대체 사슬과 기준 시점 이후의 원문 보호를 검증한다."""
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

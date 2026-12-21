@@ -1,5 +1,3 @@
-"""템플릿 생성기와 생성 결과를 로컬·CI에서 동일하게 검증한다."""
-
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +14,7 @@ def run(command: list[str], cwd: Path = ROOT) -> None:
 
 def main() -> int:
     run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"])
+    run([sys.executable, "template/ci/check_comments.py", "--root", str(ROOT)])
     with TemporaryDirectory() as directory:
         temporary = Path(directory)
         default = temporary / "default-project"

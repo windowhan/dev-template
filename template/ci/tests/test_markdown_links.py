@@ -1,5 +1,3 @@
-"""Markdown 링크 검사기의 이식성과 실패 동작을 검증한다."""
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

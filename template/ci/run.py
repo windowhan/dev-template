@@ -1,5 +1,3 @@
-"""로컬과 CI에서 동일하게 실행하는 프로젝트 검증 진입점."""
-
 import os
 from pathlib import Path
 import subprocess
@@ -19,6 +17,7 @@ def main() -> int:
         ([sys.executable, str(root / "ci/check_repository_hygiene.py"), "--root", str(root)], root, None),
         ([sys.executable, str(root / "ci/check_omp.py"), "--root", str(root)], root, None),
         ([sys.executable, str(root / "ci/check_documentation.py"), "--root", str(root)], root, None),
+        ([sys.executable, str(root / "ci/check_comments.py"), "--root", str(root)], root, None),
         ([sys.executable, str(root / "ci/check_doc_impact.py"), *sys.argv[1:]], root, None),
         ([sys.executable, str(root / "ci/check_ci_layout.py"), "--root", str(root)], root, None),
         ([sys.executable, "-m", "unittest", "discover", "-s", str(root / "ci/tests"), "-v"], root, None),

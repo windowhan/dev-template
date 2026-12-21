@@ -1,5 +1,3 @@
-"""Git worktree 최신성과 미추적 파일 검사를 검증한다."""
-
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory

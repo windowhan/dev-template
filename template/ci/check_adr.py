@@ -1,5 +1,3 @@
-"""ADR 양식과 대체 관계를 검사하고 기준 시점의 결정 원문을 보호한다."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -28,7 +26,6 @@ class _Decision:
 
 
 def approved_before(body: str) -> bool:
-    """기준 시점에도 승인된 기록인지를 본문 예시와 구분한다."""
     for line in md.prose_lines(body):
         if line.startswith("### "):
             break
@@ -100,7 +97,6 @@ def _check_chain(records: dict[Path, _Decision]) -> None:
         if new and (new not in records or records[new].replaces != path):
             raise ValueError(f"{path}: 후속 결정 {new} 또는 그 대체 대상 링크가 없습니다")
 
-    # 양방향이 일치하면 각 기록의 선행·후속 결정은 최대 하나다. 시작점이 없는 사슬은 순환이다.
     unseen = set(records)
     for path, record in records.items():
         if record.replaces is None:
@@ -121,7 +117,6 @@ def _without_local_target(match: re.Match) -> str:
 
 
 def _protected(body: str) -> list[str]:
-    """상태 전환과 본문 상대 링크 경로 수정을 제외한 원문(코드 예시 포함)."""
     result = []
     fence = ""
     for line in body.splitlines():
@@ -140,7 +135,6 @@ def _protected(body: str) -> list[str]:
 
 
 def check_adr(root: Path, previous: dict[Path, str] | None = None) -> set[Path]:
-    """현재 승인된 ADR의 저장소 상대 경로를 반환한다."""
     records = {}
     numbers = {}
     for file in md.markdown_files(root / DIRECTORY, excludes=frozenset()):

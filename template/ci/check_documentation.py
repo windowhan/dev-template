@@ -1,5 +1,3 @@
-"""필수 문서, OMP 지침 범위, 문서별 단일 색인과 링크 도달성을 검사한다."""
-
 from __future__ import annotations
 
 import argparse
@@ -12,6 +10,7 @@ else:
     import check_markdown_links as md
 
 
+DESCRIPTION = "필수 문서, OMP 지침 범위, 문서별 단일 색인과 링크 도달성을 검사한다."
 RULES = Path(".omp/RULES.md")
 INDEX = Path("docs/README.md")
 RECORD_INDEXES = (
@@ -180,7 +179,7 @@ def check_documentation(root: Path) -> dict[str, int]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
     try:

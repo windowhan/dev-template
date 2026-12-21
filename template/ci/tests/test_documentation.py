@@ -1,5 +1,3 @@
-"""문서 색인, 경로별 지침과 OMP 자동 로딩 경계를 검증한다."""
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

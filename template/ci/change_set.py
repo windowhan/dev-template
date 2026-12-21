@@ -59,6 +59,14 @@ def push_base(root: Path, before: str, default_branch: str) -> str | None:
     return _git(root, "rev-list", "--first-parent", "--max-parents=0", head).decode().strip()
 
 
+def project_files(root: Path) -> set[Path] | None:
+    root = root.resolve()
+    if not _independent(root):
+        return None
+    listed = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return {Path(os.fsdecode(name)) for name in listed.split(b"\0") if name}
+
+
 class ChangeSet:
     def __init__(self, root: Path, base: str | None = None):
         self.root = root.resolve()

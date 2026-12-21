@@ -9,7 +9,7 @@ OMP에서 **필요한 지침은 빠뜨리지 않고, 같은 설명은 한 번만
 - 지침 누락·중복, 자동 삽입, 분량 초과, 문서 색인과 링크 오류는 [문서 검사](template/ci/README.md)에서 실패합니다. 실제 OMP 로딩과 위임 방식은 [OMP 개발 환경](template/docs/engineering/OMP.md)에 정리했습니다.
 - 개발 중에도 Git 변경별로 [담당 문서 갱신 또는 면제 사유](template/ci/README.md#문서-영향-검사)를 요구합니다. 아키텍처를 바꾸면 [ADR](template/docs/decisions/README.md)을 새로 승인하거나 새 결정이 아닌 이유를 남깁니다.
 - 서술과 동작이 실제로 맞는지는 저장소에 접근할 수 없는 독립 리뷰어가 [문서 의미 리뷰](template/ci/README.md#문서-의미-리뷰)로 판정합니다. 인용이 검증된 모순만 차단하고 나머지는 경고로 남깁니다.
-- 코드에는 주석과 docstring을 쓰지 않고 근거 URL이 있는 주석만 둡니다. 설명은 담당 문서에 두며 [주석 검사](template/ci/README.md#주석-검사)가 Python, Rust, YAML, TOML과 워크플로 `run` 블록의 셸에서 이를 강제합니다.
+- 코드에는 주석과 docstring을 쓰지 않고 근거 URL이 있는 주석과 등록된 컴파일러 지시만 둡니다. 설명은 담당 문서에 두며 [주석 검사](template/ci/README.md#주석-검사)가 언어에 관계없이 이를 강제합니다. 주석 문법을 모르는 형식의 파일은 통과시키지 않습니다.
 
 ## 새 프로젝트 만들기
 

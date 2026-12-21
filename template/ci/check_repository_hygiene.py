@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 
 
-DESCRIPTION = "현재 Git worktree의 기준 브랜치 포함 여부와 미추적 파일을 검사한다."
+DESCRIPTION = "무시 규칙에 걸리는 추적 파일, 현재 Git worktree의 기준 브랜치 포함 여부와 미추적 파일을 검사한다."
 
 
 def _git(root: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -31,6 +31,14 @@ def check_repository_hygiene(
     errors: list[str] = []
     worktree_output = _git(root, "worktree", "list", "--porcelain").stdout
     worktrees = [Path(line[9:]) for line in worktree_output.splitlines() if line.startswith("worktree ")]
+
+    listed = _git(root, "ls-files", "-z", "--cached", "--ignored", "--exclude-per-directory=.gitignore").stdout
+    ignored = [name for name in listed.split("\0") if name]
+    if ignored:
+        errors.append(
+            "무시 규칙에 걸리는 파일을 추적하고 있습니다. 추적을 해제하거나 .gitignore를 고치세요: "
+            + ", ".join(ignored)
+        )
 
     if target:
         if _git(root, "rev-parse", "--verify", f"{target}^{{commit}}", check=False).returncode:
@@ -70,7 +78,10 @@ def main() -> int:
     if result["status"] == "skipped":
         print("독립 Git 저장소가 아니어서 저장소 위생 검사를 건너뜀")
     else:
-        print(f"worktree {result['worktrees']}개, 미추적 파일 {result['untracked']}개 확인")
+        print(
+            f"worktree {result['worktrees']}개, 무시 규칙에 걸리는 추적 파일 없음"
+            + (", 미추적 파일 없음" if args.workspace else "")
+        )
     return 0
 
 

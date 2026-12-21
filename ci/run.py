@@ -15,6 +15,7 @@ def run(command: list[str], cwd: Path = ROOT) -> None:
 def main() -> int:
     run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"])
     run([sys.executable, "template/ci/check_comments.py", "--root", str(ROOT)])
+    run([sys.executable, "template/ci/check_file_size.py", "--root", str(ROOT)])
     with TemporaryDirectory() as directory:
         temporary = Path(directory)
         default = temporary / "default-project"

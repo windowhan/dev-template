@@ -15,9 +15,12 @@ ROOT_FILES = {
     "check_comments.py",
     "check_doc_impact.py",
     "check_documentation.py",
+    "check_file_size.py",
     "check_markdown_links.py",
     "check_omp.py",
     "check_repository_hygiene.py",
+    "policy.py",
+    "policy.toml",
     "review_docs.py",
     "run.py",
 }

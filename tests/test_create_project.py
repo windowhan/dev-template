@@ -34,6 +34,8 @@ class CreateProjectTest(unittest.TestCase):
             "ci/check_omp.py",
             "ci/check_documentation.py",
             "ci/check_comments.py",
+            "ci/check_file_size.py",
+            "ci/policy.toml",
             "ci/check_doc_impact.py",
             "ci/review_docs.py",
             ".github/workflows/doc-review.yml",

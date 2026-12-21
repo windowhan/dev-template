@@ -59,8 +59,10 @@ my-project/
 │   ├── AGENTS.md             CI 파일을 고칠 때의 지침
 │   ├── README.md             검사별 기준과 실패 조건
 │   ├── run.py                로컬과 Actions의 공통 진입점
-│   ├── check_*.py            검사 8개
+│   ├── policy.toml           프로젝트마다 다른 검사 값
+│   ├── check_*.py            검사 9개
 │   ├── change_set.py         Git 비교와 파일 목록
+│   ├── policy.py             정책 파일 읽기
 │   ├── review_docs.py        문서 의미 리뷰
 │   └── tests/                검사기의 회귀 테스트
 ├── docs/
@@ -166,20 +168,30 @@ ADR(아키텍처 결정 기록)은 `docs/decisions/NNNN-이름.md`에 한 건씩
 
 기준과 등록 방법은 [주석 검사](template/ci/README.md#주석-검사)에 있습니다.
 
+### 코드 파일의 크기를 제한합니다
+
+에이전트는 파일을 통째로 읽습니다. 큰 파일은 작업과 무관한 내용까지 컨텍스트에 싣기 때문에 `ci/check_file_size.py`가 코드 파일 하나의 줄 수를 제한합니다.
+
+- **상한**: 기본 500줄입니다. 주석 검사가 읽는 파일 전부에 적용하며 설정 파일과 테스트도 포함합니다. 문서, 데이터, lock 파일은 세지 않습니다.
+- **예외**: 나눌 수 없는 파일은 [정책 파일](template/ci/README.md#정책-파일)에 그 파일만의 상한을 등록합니다. 등록한 파일이 기본 상한 안으로 줄거나 없어지면 등록을 지워야 통과합니다.
+
+기준은 [파일 크기 검사](template/ci/README.md#파일-크기-검사)에 있습니다.
+
 ### 로컬과 GitHub Actions가 같은 검사를 실행합니다
 
 `python3 ci/run.py` 하나가 로컬과 품질 워크플로의 공통 진입점입니다. 아래 순서로 실행하다가 처음 실패한 곳에서 멈춥니다.
 
 | 순서 | 검사 | 확인하는 것 |
 |---|---|---|
-| 1 | `check_repository_hygiene.py` | Git worktree 상태. `--target`과 `--workspace`를 주어 따로 실행하면 기준 브랜치 포함 여부와 미추적 파일도 실패로 처리합니다. |
+| 1 | `check_repository_hygiene.py` | `.gitignore`에 걸리는 파일을 추적하고 있지 않은지 확인합니다. `--target`과 `--workspace`를 주어 따로 실행하면 기준 브랜치 포함 여부와 미추적 파일도 실패로 처리합니다. |
 | 2 | `check_omp.py` | 모델 역할과 역할 파일의 형식 |
 | 3 | `check_documentation.py` | 문서 구조, 색인, 링크 |
 | 4 | `check_comments.py` | 주석 원칙 |
-| 5 | `check_doc_impact.py` | 변경별 담당 문서 갱신과 ADR 이력 |
-| 6 | `check_ci_layout.py` | CI 파일 배치와 워크플로의 필수 조건 |
-| 7 | `ci/tests/` | 검사기 자체의 회귀 테스트 |
-| 8 | 스타터 검사 | Python은 컴파일과 단위 테스트, Rust는 rustfmt, Clippy, 테스트 |
+| 5 | `check_file_size.py` | 코드 파일의 줄 수 상한 |
+| 6 | `check_doc_impact.py` | 변경별 담당 문서 갱신과 ADR 이력 |
+| 7 | `check_ci_layout.py` | CI 파일 배치와 워크플로의 필수 조건 |
+| 8 | `ci/tests/` | 검사기 자체의 회귀 테스트 |
+| 9 | 스타터 검사 | Python은 컴파일과 단위 테스트, Rust는 rustfmt, Clippy, 테스트 |
 
 - `check_adr.py`와 `check_markdown_links.py`는 각각 문서 영향 검사와 문서 검사가 불러 씁니다.
 - 검사기는 Python 3.11의 표준 라이브러리만 사용해 설치 단계가 없습니다. 문서 검사는 Git이나 OMP 인증 없이도 실행됩니다.

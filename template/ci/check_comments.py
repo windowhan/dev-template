@@ -372,19 +372,23 @@ def _project_files(root: Path) -> list[Path]:
     return sorted(path for path in listed if (root / path).is_file() and not (root / path).is_symlink())
 
 
-def check_comments(root: Path) -> dict[str, int]:
-    root = root.resolve()
-    errors: list[str] = []
-    unknown: dict[str, list[Path]] = {}
-    files = allowed = directives = 0
+def code_files(root: Path, unknown: dict[str, list[Path]]) -> Iterator[tuple[Path, Scanner]]:
     for relative in _project_files(root):
         try:
             scan = _scanner(root / relative)
         except LookupError as missing:
             unknown.setdefault(missing.args[0], []).append(relative)
             continue
-        if scan is None:
-            continue
+        if scan is not None:
+            yield relative, scan
+
+
+def check_comments(root: Path) -> dict[str, int]:
+    root = root.resolve()
+    errors: list[str] = []
+    unknown: dict[str, list[Path]] = {}
+    files = allowed = directives = 0
+    for relative, scan in code_files(root, unknown):
         files += 1
         try:
             text = (root / relative).read_text(encoding="utf-8-sig")

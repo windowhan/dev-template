@@ -31,7 +31,6 @@ def main() -> int:
                 "python-cli",
                 "--starter",
                 "rust-cli",
-                "--codex-agents",
             ]
         )
         run([sys.executable, str(complete / "ci/run.py")], complete)

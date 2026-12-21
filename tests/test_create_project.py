@@ -16,7 +16,7 @@ class CreateProjectTest(unittest.TestCase):
 
     def test_default_project_contains_documentation_and_validation_contracts(self):
         destination = self.root / "sample-project"
-        create_project(destination, [], False)
+        create_project(destination, [])
 
         readme = destination / "README.md"
         self.assertTrue(readme.read_text(encoding="utf-8").startswith("# sample-project\n"))
@@ -50,11 +50,10 @@ class CreateProjectTest(unittest.TestCase):
             {"architect", "architecture-reviewer", "code-reviewer", "doc-reviewer", "documentation",
              "implementer", "researcher", "test-engineer", "verifier"},
         )
-        self.assertFalse((destination / ".omx").exists())
 
-    def test_starters_are_deduplicated_and_codex_agents_are_optional(self):
+    def test_starters_are_deduplicated(self):
         destination = self.root / "with-options"
-        create_project(destination, ["python-cli", "python-cli", "rust-cli"], True)
+        create_project(destination, ["python-cli", "python-cli", "rust-cli"])
 
         readme = (destination / "README.md").read_text(encoding="utf-8")
         self.assertEqual(readme.count("python-cli 실행 방법"), 1)
@@ -63,7 +62,6 @@ class CreateProjectTest(unittest.TestCase):
             self.assertTrue((destination / "examples" / starter / "AGENTS.md").is_file())
         self.assertTrue((destination / "examples/python-cli/tests/test_cli.py").is_file())
         self.assertTrue((destination / "examples/rust-cli/tests/cli.rs").is_file())
-        self.assertEqual(len(list((destination / ".codex/agents").glob("*.toml"))), 8)
 
     def test_excludes_runtime_directories_from_template_and_starter(self):
         template = self.root / "template"
@@ -78,7 +76,7 @@ class CreateProjectTest(unittest.TestCase):
 
         destination = self.root / "generated"
         with patch("create_project.ROOT", self.root):
-            create_project(destination, ["python-cli"], False)
+            create_project(destination, ["python-cli"])
 
         for project in (destination, destination / "examples/python-cli"):
             for runtime in ("var", ".runtime", "node_modules"):
@@ -89,7 +87,7 @@ class CreateProjectTest(unittest.TestCase):
         destination = self.root / "existing"
         destination.mkdir()
         with self.assertRaises(FileExistsError):
-            create_project(destination, [], False)
+            create_project(destination, [])
         self.assertEqual(list(destination.iterdir()), [])
 
 

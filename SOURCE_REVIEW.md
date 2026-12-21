@@ -15,7 +15,7 @@
 | `v1/src/{main,lib}.rs`, `v2/runtime/src/bin/`, `log-relay/src/config.rs`, `src/resell_hub/`, `v2/migration.py` | 명령 진입점과 핵심 로직 분리, 명시적인 설정 오류, 외부 서비스 없이 실패를 재현하는 방식을 Rust·Python 예제로 구현했다. 원본의 거래·수집 코드는 제품 고유 구현이다. |
 | 미커밋 `v2/runtime/src/{source_flows,source_parallel,trading}/`, `scripts/v2/` | 기능별 책임과 테스트가 함께 이동하는 변경을 검토했다. 병렬 수집기 전체를 옮길 필요 없이 어댑터를 가짜 구현으로 교체하는 지점을 Python 예시에 담았다. |
 | `scripts/{capture_test_inventory,verify_refactor}.py`, `scripts/tests/` | 대형 리팩터링에서 입력과 기준 결과를 고정하고 재실행하는 절차를 테스트 문서에 반영했다. Rust 전용 검증기, 이전 경로 대응표, 특정 OS의 샌드박스는 기본 도구로 배포하지 않는다. |
-| 로컬 `.codex/agents/*.toml`, `.codex/config.toml`, `.agents/skills/` | 독립적으로 쓸 수 있는 역할 정의 8개를 선택 항목으로 가져왔다. 모델 선택과 개인 설치 도구는 각 프로젝트 환경에 맡겼다. |
+| 로컬 `.codex/agents/*.toml`, `.codex/config.toml`, `.agents/skills/` | Codex 전용 역할 정의와 설정은 배포하지 않는다. 같은 이름의 역할 8개는 아래 OMP agent로 제공한다. |
 | `.omp/{config.yml,RULES.md,agents/*.md,rules/*.md}` | OMP를 기본 개발 환경으로 사용하도록 역할별 모델, 언어 중립 고정 규칙과 8개 agent를 기본 생성물로 채택했다. 원본의 제품·경로·운영 포트 규칙과 Rust 전용 TTSR은 제외했고 OMP 내장 규칙을 사용한다. |
 | `config/`, `proxy-config/`, `.gitignore`, `deploy/`, `migrations/` | 공개 예제 설정과 로컬 설정을 구분하고 운영 절차에는 확인·복구 방법을 적는다. 실제 연결 정보, launchd 작업, 제품 DB 스키마는 생성 대상에서 제외했다. |
 | `data/`, `eql/`, `var/`, `vendor/`, `pyproject.toml`, `uv.lock` | 보존 자료, 업체별 연동·실행 결과, 벤더 코드와 원본 의존성 고정 파일은 참조 worktree에 둔다. 예시는 합성 입력과 언어 표준 라이브러리로 검증할 수 있다. |

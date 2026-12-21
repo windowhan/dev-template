@@ -31,7 +31,7 @@ python3 ci/run.py
 
 | 변경 범위 (위에서부터 적용) | 갱신할 원문 | 면제 키 |
 |---|---|---|
-| `.omp/agents/`, `.codex/agents/` | `.omp/README.md` | `roles` |
+| `.omp/agents/` | `.omp/README.md` | `roles` |
 | `.omp/RULES.md`와 `.omp/` 설정 | `docs/engineering/OMP.md` | `omp` |
 | `ci/`, `.github/workflows/` | `ci/README.md` | `ci` |
 | `examples/<이름>/` | 해당 예제의 `README.md` | `examples/<이름>` |

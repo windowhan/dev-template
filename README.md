@@ -20,10 +20,10 @@ cd ../my-project
 python3 ci/run.py
 ```
 
-Rust CLI와 프로젝트 전용 Codex 역할을 함께 쓰는 예입니다.
+Rust CLI 예시를 함께 만드는 예입니다.
 
 ```sh
-python3 create_project.py ../my-tool --starter rust-cli --codex-agents
+python3 create_project.py ../my-tool --starter rust-cli
 ```
 
 | 선택 | 생성되는 내용 |
@@ -31,15 +31,14 @@ python3 create_project.py ../my-tool --starter rust-cli --codex-agents
 | 기본 | 프로젝트 README, 작업 지침, 문서 양식, OMP 설정, 문서 검사기와 CI |
 | `--starter rust-cli` | UTF-8 파일이나 표준입력의 줄·단어·바이트 수를 세는 Cargo 패키지. 바이너리와 테스트가 같은 진입점을 사용합니다. |
 | `--starter python-cli` | TOML 설정을 읽고 텍스트를 JSONL로 변환하는 CLI. 표준입출력과 파일 어댑터, 설정 오류와 출력 실패를 다루는 예시를 포함합니다. |
-| `--codex-agents` | 설계·구현·테스트·리뷰·문서화 등을 맡길 수 있는 역할 8개를 `.codex/agents/`에 배치합니다. |
 
-기본 생성물에는 OMP의 `.omp/config.yml`, 공통 규칙과 역할별 agent 9개가 항상 포함됩니다. 이후 개발은 생성된 저장소 루트에서 `omp`를 실행해 시작할 수 있습니다. `--codex-agents`는 Codex native agent 파일도 함께 필요한 경우에만 추가합니다.
+기본 생성물에는 OMP의 `.omp/config.yml`, 공통 규칙과 역할별 agent 9개가 항상 포함됩니다. 이후 개발은 생성된 저장소 루트에서 `omp`를 실행해 시작할 수 있습니다.
 
 두 언어를 함께 쓰려면 `--starter`를 두 번 지정하세요. 생성된 폴더의 README에서 예시별 실행법을 찾을 수 있습니다. 첫 기능을 정하면 요구사항 예시를 바꾸고 `ARCHITECTURE.md`에 실제 실행 경로를 적으세요.
 
 ## 템플릿 관리
 
-공통 파일은 [template](template/), 실행 예시는 [examples](examples/), 선택형 역할 정의는 [extras](extras/)에서 관리합니다. 생성기는 이 경로의 배포용 파일을 읽으므로 새 프로젝트는 독립적으로 옮겨 사용할 수 있습니다.
+공통 파일은 [template](template/), 실행 예시는 [examples](examples/)에서 관리합니다. 생성기는 이 경로의 배포용 파일을 읽으므로 새 프로젝트는 독립적으로 옮겨 사용할 수 있습니다.
 
 템플릿 제작에 사용한 `resell-hub/`는 로컬 전용 Git worktree입니다. GitHub에서 이 저장소를 클론하면 원본 없이도 프로젝트를 생성할 수 있습니다. 기준 커밋, 미커밋 작업에서 가져온 부분, 영역별 채택 근거는 [원본 검토 기록](SOURCE_REVIEW.md)에 있습니다.
 

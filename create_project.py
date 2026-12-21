@@ -7,7 +7,7 @@ import shutil
 ROOT = Path(__file__).resolve().parent
 STARTERS = ("python-cli", "rust-cli")
 IGNORE = shutil.ignore_patterns(
-    ".git", ".omx", ".runtime", ".DS_Store", ".venv", "__pycache__", "node_modules",
+    ".git", ".runtime", ".DS_Store", ".venv", "__pycache__", "node_modules",
     "*.py[cod]", "target", "*.egg-info", "build", "dist", ".pytest_cache",
     ".ruff_cache", ".mypy_cache", ".env", ".env.*", "*.local.toml", "*.local.json",
 )
@@ -22,16 +22,14 @@ def exclude_local_files(directory: str, names: list[str]) -> set[str]:
     return ignored
 
 
-def create_project(destination: Path, starters: list[str], codex_agents: bool) -> None:
+def create_project(destination: Path, starters: list[str]) -> None:
     starters = list(dict.fromkeys(starters))
     sources = [(ROOT / "template", Path("."))]
     for starter in starters:
         relative = Path("examples", starter)
         sources.append((ROOT / relative, relative))
-    if codex_agents:
-        sources.append((ROOT / "extras/codex-agents/.codex", Path(".codex")))
 
-    for reserved in ("template", "examples", "extras", "resell-hub", ".omx"):
+    for reserved in ("template", "examples", "resell-hub"):
         if destination.resolve().is_relative_to(ROOT / reserved):
             raise ValueError(f"이 위치는 템플릿 제작에 사용합니다: {destination}")
 
@@ -57,10 +55,9 @@ def main() -> None:
     parser.add_argument("destination", type=Path, help="기존 상위 폴더 아래 만들 새 디렉터리")
     parser.add_argument("--starter", action="append", choices=STARTERS, default=[],
                         help="추가할 실행 예시. 여러 번 지정할 수 있습니다.")
-    parser.add_argument("--codex-agents", action="store_true", help="프로젝트용 Codex 역할 8개 포함")
     args = parser.parse_args()
     try:
-        create_project(args.destination.expanduser(), args.starter, args.codex_agents)
+        create_project(args.destination.expanduser(), args.starter)
     except (OSError, ValueError) as error:
         parser.exit(1, f"프로젝트 생성 실패: {error}\n")
     print(f"생성 완료: {args.destination}")

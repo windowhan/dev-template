@@ -9,7 +9,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 
-DEFAULT_EXCLUDES = frozenset({".git", ".omx", ".runtime", ".venv", "node_modules", "target", "var", "__pycache__"})
+DEFAULT_EXCLUDES = frozenset({".git", ".runtime", ".venv", "node_modules", "target", "var", "__pycache__"})
 FENCE = re.compile(r"^ {0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 INLINE_LINK = re.compile(
     r"(?P<code>`+).*?(?P=code)|"

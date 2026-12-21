@@ -23,7 +23,7 @@ MANIFESTS = {"Cargo.toml", "pyproject.toml", "package.json", "go.mod", "requirem
 def _owners(path: Path, structural: bool):
     """파일별로 필요한 (면제 범위, 담당 원문)을 반환한다. 미분류 코드는 제품으로 본다."""
     area = path.parts[0]
-    if path.parts[:2] in {(".omp", "agents"), (".codex", "agents")}:
+    if path.parts[:2] == (".omp", "agents"):
         yield "roles", Path(".omp/README.md")
     elif path.suffix.lower() == ".md" and path != Path(".omp/RULES.md"):
         return

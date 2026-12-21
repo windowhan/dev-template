@@ -39,7 +39,7 @@ class MarkdownLinksTest(unittest.TestCase):
 
     def test_ignores_external_anchor_code_and_dependency_directories(self):
         self.write("node_modules/package/README.md", "[Missing](absent.md)\n")
-        self.write(".omx/state/README.md", "[Missing](absent.md)\n")
+        self.write(".runtime/state/README.md", "[Missing](absent.md)\n")
         self.write(
             "README.md",
             "[Web](https://example.invalid/missing.md)\n[Section](#section)\n"

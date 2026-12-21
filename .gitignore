@@ -1,5 +1,4 @@
 /resell-hub/
-.omx/
 .DS_Store
 __pycache__/
 *.py[cod]

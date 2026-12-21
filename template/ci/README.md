@@ -17,6 +17,20 @@ python3 ci/run.py
 
 기본 브랜치 이름은 프로젝트에 맞게 바꾼다. 검사 구현이나 워크플로를 바꾸면 이 표와 `ci/tests/`의 실패 사례도 함께 갱신한다.
 
+## fork에서 온 PR
+
+fork에서 온 PR에는 두 워크플로의 `pull_request` 실행만 해당한다. 실행 여부와 secret 전달은 [GitHub의 fork 정책](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#enabling-workflows-for-forks-of-private-repositories)이 정한다.
+
+| 저장소 | 기본 동작 | 설정 위치 (Settings → Actions → General) |
+|---|---|---|
+| 비공개 | 두 워크플로를 실행하지 않는다. 문서 영향·ADR 검사도 돌지 않는다. | "Fork pull request workflows"의 "Run workflows from fork pull requests" |
+| 공개 | secret 없이 실행한다. 처음 기여하는 사람의 실행은 쓰기 권한자의 승인을 기다린다. | "Approval for running fork pull request workflows from contributors" |
+
+- 비공개 저장소에서 fork PR을 받으려면 "Run workflows from fork pull requests"만 켠다. 읽기 전용 토큰으로 secret 없이 실행되며 두 워크플로에는 그것으로 충분하다. 현재 값은 `gh api repos/<소유자>/<저장소>/actions/permissions/fork-pr-workflows-private-repos`로 확인한다. 조직이 정책을 꺼 두었으면 저장소에서 켤 수 없다.
+- "Send secrets to workflows from pull requests"는 켜지 않는다. 모든 secret이 PR에 전달되어 fork가 고친 워크플로와 스크립트가 리뷰어 키를 읽을 수 있다.
+- secret 없이 실행되면 품질 워크플로는 같은 기준으로 판정하고, 문서 의미 리뷰는 [건너뜀 경고](#actions-설정)만 남긴다. 서술과 동작의 일치는 [리뷰](../docs/engineering/REVIEW.md)에서 사람이 확인한다.
+- 이 경로는 저장소 설정에 따라 달라 템플릿에서 실행해 확인하지 않았다. 처음 fork PR을 받을 때 두 워크플로가 실행됐는지 확인한다.
+
 ## 문서 검사
 
 `python3 ci/check_documentation.py`는 Git이나 OMP 인증 없이 실행할 수 있다.
@@ -87,7 +101,7 @@ Actions는 PR의 base SHA 또는 push 직전 SHA부터 검사한다. 새 브랜�
 
 ### Actions 설정
 
-`.github/workflows/doc-review.yml`은 저장소 secret `OPENROUTER_API_KEY`가 있을 때만 고정된 버전의 OMP를 설치하고, 키는 리뷰 단계에만 전달한다. secret이 없거나 fork에서 온 PR이거나 설치에 실패하면 작업을 실패시키지 않고 건너뜀 경고를 남긴다. provider를 바꾸면 `.omp/config.yml`의 모델과 워크플로의 secret 이름을 함께 바꾼다. 병합을 막으려면 저장소 설정에서 이 작업을 필수 상태 검사로 지정한다. 배치 검사는 워크플로의 필수 문자열만 확인하므로 워크플로 변경 자체는 사람이 리뷰한다.
+`.github/workflows/doc-review.yml`은 저장소 secret `OPENROUTER_API_KEY`가 있을 때만 고정된 버전의 OMP를 설치하고, 키는 리뷰 단계에만 전달한다. secret이 없거나 설치에 실패하면 작업을 실패시키지 않고 건너뜀 경고를 남긴다. [fork에서 온 PR](#fork에서-온-pr)에는 secret이 전달되지 않아 같은 경로를 탄다. provider를 바꾸면 `.omp/config.yml`의 모델과 워크플로의 secret 이름을 함께 바꾼다. 병합을 막으려면 저장소 설정에서 이 작업을 필수 상태 검사로 지정한다. 배치 검사는 워크플로의 필수 문자열만 확인하므로 워크플로 변경 자체는 사람이 리뷰한다.
 
 ### 한계
 

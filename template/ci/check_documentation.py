@@ -6,11 +6,16 @@ import re
 
 if __package__:
     from . import check_markdown_links as md
+    from .policy import load_policy, path_pattern
 else:
     import check_markdown_links as md
+    from policy import load_policy, path_pattern
 
 
 DESCRIPTION = "필수 문서, OMP 지침 범위, 문서별 단일 색인과 링크 도달성을 검사한다."
+SHAPE = {
+    "rules_limit": int, "guide_limit": int, "chain_limit": int, "required": [str], "guide_roots": [str],
+}
 RULES = Path(".omp/RULES.md")
 INDEX = Path("docs/README.md")
 RECORD_INDEXES = (
@@ -18,23 +23,14 @@ RECORD_INDEXES = (
     Path("docs/plans/active/README.md"),
     Path("docs/plans/completed/README.md"),
 )
-REQUIRED = {
-    RULES, INDEX, *RECORD_INDEXES,
-    Path("README.md"), Path("ARCHITECTURE.md"), Path("AGENTS.md"),
-    Path("ci/AGENTS.md"), Path("docs/AGENTS.md"), Path("docs/plans/AGENTS.md"),
-    Path("docs/product/REQUIREMENTS.md"), Path("docs/operations/SAFETY.md"),
-    Path("docs/operations/RUNBOOK.md"),
-}
 INDEX_ROW = re.compile(r"^\|\s*\[[^\]]+\]\(([^\s()]+)\)\s*\|\s*[^\s|][^|]*\|\s*$")
 INLINE_CODE = re.compile(r"(`+).*?\1")
-RULES_LIMIT = 1024
-GUIDE_LIMIT = 1536
-CHAIN_LIMIT = 4096
 
 
-def _inventory(root: Path, errors: list[str]) -> set[Path]:
+def _inventory(root: Path, policy: dict, errors: list[str]) -> set[Path]:
     documents = set()
-    required = REQUIRED.copy()
+    required = {RULES, INDEX, *RECORD_INDEXES, *map(Path, policy["required"])}
+    roots = [(glob.count("/") + 1, path_pattern(glob)) for glob in policy["guide_roots"]]
     for directory, files in md.project_directories(root):
         relative = directory.relative_to(root)
         parts = relative.parts
@@ -42,10 +38,9 @@ def _inventory(root: Path, errors: list[str]) -> set[Path]:
             continue
         if ".omp" in parts[1:]:
             errors.append(f"{relative}: 하위 .omp/가 루트 고정 규칙을 가립니다")
-        if parts[:1] == ("src",):
-            required.add(Path("src/AGENTS.md"))
-        elif len(parts) >= 2 and parts[0] in {"apps", "packages", "examples"}:
-            required.add(Path(*parts[:2], "AGENTS.md"))
+        for depth, pattern in roots:
+            if len(parts) >= depth and pattern.fullmatch("/".join(parts[:depth])):
+                required.add(Path(*parts[:depth], "AGENTS.md"))
         for name in files:
             if name.lower().endswith(".md"):
                 documents.add(relative / name)
@@ -71,11 +66,11 @@ def _guide_lines(path: Path, body: str, errors: list[str]) -> set[str]:
     return lines
 
 
-def _check_context(guides: dict[Path, str], errors: list[str]) -> int:
+def _check_context(guides: dict[Path, str], policy: dict, errors: list[str]) -> int:
     sizes = {}
     instructions = {}
     for path, body in guides.items():
-        limit = RULES_LIMIT if path == RULES else GUIDE_LIMIT
+        limit = policy["rules_limit"] if path == RULES else policy["guide_limit"]
         sizes[path] = len(body.encode("utf-8"))
         if sizes[path] > limit:
             errors.append(f"{path}: {sizes[path]}바이트, 지침 한도 {limit}바이트 초과")
@@ -93,8 +88,8 @@ def _check_context(guides: dict[Path, str], errors: list[str]) -> int:
             size += sizes[ancestor]
             for line in sorted(instructions[path] & instructions[ancestor]):
                 errors.append(f"{path}: {ancestor}와 지침 중복: {line}")
-        if size > CHAIN_LIMIT:
-            errors.append(f"{path}: 경로 지침 합계 {size}바이트, {CHAIN_LIMIT}바이트 초과")
+        if size > policy["chain_limit"]:
+            errors.append(f"{path}: 경로 지침 합계 {size}바이트, {policy['chain_limit']}바이트 초과")
         peak = max(peak, size)
     return peak
 
@@ -135,10 +130,12 @@ def _index_rows(root: Path, path: Path, body: str, indexed: set[Path], errors: l
             indexed.add(linked)
 
 
-def check_documentation(root: Path) -> dict[str, int]:
+def check_documentation(root: Path, policy: dict | None = None) -> dict[str, int]:
     root = root.resolve()
+    if policy is None:
+        policy = load_policy("documentation", SHAPE)
     errors: list[str] = []
-    documents = _inventory(root, errors)
+    documents = _inventory(root, policy, errors)
     guides = {}
     links = {}
     indexed = set()
@@ -162,7 +159,7 @@ def check_documentation(root: Path) -> dict[str, int]:
             if linked in documents:
                 links[path].add(linked)
 
-    peak = _check_context(guides, errors)
+    peak = _check_context(guides, policy, errors)
     reachable = {Path("README.md"), *guides}
     pending = list(reachable)
     while pending:

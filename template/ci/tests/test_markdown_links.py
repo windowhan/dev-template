@@ -43,7 +43,10 @@ class MarkdownLinksTest(unittest.TestCase):
             "[Web](https://example.invalid/missing.md)\n[Section](#section)\n"
             "`[Example](missing.md)`\n```markdown\n[Fixture](missing.md)\n```\n",
         )
-        self.assertEqual(check_markdown_links(self.root), {"documents": 1, "local_links": 0})
+        excludes = frozenset({"node_modules", ".runtime"})
+        self.assertEqual(check_markdown_links(self.root, excludes), {"documents": 1, "local_links": 0})
+        with self.assertRaisesRegex(ValueError, r"node_modules/package/README\.md"):
+            check_markdown_links(self.root, frozenset({".runtime"}))
 
     def test_long_fence_is_not_closed_by_a_shorter_or_decorated_marker(self):
         self.write(

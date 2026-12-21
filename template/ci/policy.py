@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import tomllib
 
 POLICY = Path(__file__).with_name("policy.toml")
-KINDS = {int: "정수", float: "숫자", str: "문자열", bool: "true 또는 false"}
+KINDS = {int: "정수", float: "소수", str: "문자열", bool: "true 또는 false"}
 
 
 def _mismatch(value: object, shape: object, where: str) -> str | None:
@@ -28,6 +29,23 @@ def _mismatch(value: object, shape: object, where: str) -> str | None:
     else:
         return None if type(value) is shape else f"{where}: {KINDS[shape]} 값이 필요합니다"
     return next((found for item in items if (found := _mismatch(*item))), None)
+
+
+def policy_error(where: str, problem: str) -> ValueError:
+    return ValueError(f"{POLICY.name}: {where}: {problem}")
+
+
+def path_pattern(glob: str) -> re.Pattern[str]:
+    def segment(text: str) -> str:
+        escaped = re.escape(text).replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+        return re.sub(r"\\\{(\w+)\\\}", r"(?P<\1>[^/]+)", escaped)
+
+    *parents, last = glob.split("/")
+    regex = "".join("(?:[^/]+/)*" if part == "**" else segment(part) + "/" for part in parents)
+    try:
+        return re.compile(regex + (".+" if last == "**" else segment(last)), re.IGNORECASE)
+    except re.error as error:
+        raise policy_error(repr(glob), f"경로 패턴을 해석할 수 없습니다: {error}") from error
 
 
 def load_policy(section: str, shape: dict, path: Path = POLICY) -> dict:

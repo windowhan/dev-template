@@ -1,3 +1,192 @@
+[files]
+walk_excludes = [".runtime", ".venv", "node_modules", "target", "var", "__pycache__"]
+
 [file_size]
 max_lines = 500
 caps = {}
+
+[documentation]
+rules_limit = 1024
+guide_limit = 1536
+chain_limit = 4096
+required = [
+  "README.md",
+  "ARCHITECTURE.md",
+  "AGENTS.md",
+  "ci/AGENTS.md",
+  "docs/AGENTS.md",
+  "docs/plans/AGENTS.md",
+  "docs/product/REQUIREMENTS.md",
+  "docs/operations/SAFETY.md",
+  "docs/operations/RUNBOOK.md",
+]
+guide_roots = ["src", "apps/*", "packages/*", "examples/*"]
+
+[doc_impact]
+manifests = ["Cargo.toml", "pyproject.toml", "package.json", "go.mod", "requirements.txt"]
+scopes = [
+  { paths = [".omp/agents/**"], scope = "roles", owner = ".omp/README.md" },
+  { paths = [".omp/RULES.md"], scope = "omp", owner = "docs/engineering/OMP.md" },
+  { paths = ["**/*.md"] },
+  { paths = [".omp/**"], scope = "omp", owner = "docs/engineering/OMP.md" },
+  { paths = ["ci/**", ".github/workflows/**"], scope = "ci", owner = "ci/README.md" },
+  { paths = ["examples/{name}/**"], scope = "examples/{name}", owner = "examples/{name}/README.md" },
+  { paths = ["deploy/**", "infra/**", "ops/**", "**/Dockerfile*"], scope = "operations", owner = "docs/operations/RUNBOOK.md" },
+  { paths = ["**/tests/**", "**/test_*"], scope = "testing", owner = "docs/engineering/TESTING.md" },
+  { paths = ["**"], scope = "product", owner = "docs/product/REQUIREMENTS.md", structural = true },
+]
+
+[review]
+max_cost_usd = 1
+max_minutes = 10
+material_chars = 100000
+max_paths = 400
+
+[ci_layout]
+files = [
+  "AGENTS.md",
+  "README.md",
+  "__init__.py",
+  "change_set.py",
+  "check_adr.py",
+  "check_ci_layout.py",
+  "check_comments.py",
+  "check_doc_impact.py",
+  "check_documentation.py",
+  "check_file_size.py",
+  "check_markdown_links.py",
+  "check_omp.py",
+  "check_repository_hygiene.py",
+  "policy.py",
+  "policy.toml",
+  "review_docs.py",
+  "run.py",
+]
+
+[ci_layout.workflows]
+"quality.yml" = "python3 ci/run.py"
+"doc-review.yml" = "python3 ci/review_docs.py"
+
+[comments.directives]
+go = '//go:[a-z_]+(?:\s.*)?|//export\s+\w+|//line\s+\S+:\d+(?::\d+)?|//\s*#cgo\s.+|//\s*#include\s*[<\"][^>\"]+[>\"]'
+spdx = '[/#*;%<!-]*\s*SPDX-License-Identifier:\s*\(*[\w.+-]+\)*(?:\s+(?:AND|OR|WITH)\s+\(*[\w.+-]+\)*)*\s*(?:\*+/|-->)?'
+dockerfile = '#\s*(?:syntax|escape|check)\s*=\s*\S+'
+vyper = '#\s*pragma\s+(?:version|evm-version|optimize|experimental-codegen|enable-decimals|nonreentrancy)(?:\s+[\w.^~<>=,*+-]+)*|#\s*@version\s+[\w.^~<>=,*+-]+'
+ruby = '#\s*(?:frozen_string_literal|encoding|coding|warn_indent|shareable_constant_value):\s*[\w-]+'
+typescript = '///\s*<(?:reference|amd-module|amd-dependency)\s[^>]*/>'
+
+[comments.shebangs]
+sh = "shell"
+bash = "shell"
+zsh = "shell"
+ksh = "shell"
+dash = "shell"
+node = "javascript"
+deno = "javascript"
+bun = "javascript"
+python = "python"
+ruby = "ruby"
+
+[comments.syntaxes]
+
+[[comments.formats]]
+syntax = "skip"
+names = "*.lock *.lock.* *-lock.json *-lock.yaml *.lockfile *.sum *.resolved"
+
+[[comments.formats]]
+syntax = "python"
+names = "*.py *.pyi"
+
+[[comments.formats]]
+syntax = "yaml"
+names = "*.yml *.yaml .clang-format .clang-tidy"
+
+[[comments.formats]]
+syntax = "shell"
+names = "*.sh *.bash *.zsh *.ksh .bashrc .bash_profile .zshrc .profile .envrc"
+
+[[comments.formats]]
+syntax = "toml"
+names = "*.toml pipfile"
+
+[[comments.formats]]
+syntax = "rust"
+names = "*.rs"
+
+[[comments.formats]]
+syntax = "go"
+names = "*.go go.mod go.work"
+
+[[comments.formats]]
+syntax = "javascript"
+names = "*.js *.jsx *.mjs *.cjs *.ts *.tsx *.mts *.cts"
+
+[[comments.formats]]
+syntax = "c_family"
+names = """
+*.c *.h *.cc *.cpp *.cxx *.hh *.hpp *.hxx *.m *.mm *.cs *.java *.sol *.yul *.move *.cairo *.proto
+*.groovy *.gradle jenkinsfile *.scss *.sass *.less *.json *.jsonc *.json5 *.webmanifest"""
+
+[[comments.formats]]
+syntax = "nested_c_family"
+names = "*.kt *.kts *.swift *.scala *.sc *.dart"
+
+[[comments.formats]]
+syntax = "css"
+names = "*.css"
+
+[[comments.formats]]
+syntax = "php"
+names = "*.php"
+
+[[comments.formats]]
+syntax = "hash_or_c"
+names = "*.tf *.tfvars *.hcl *.nix"
+
+[[comments.formats]]
+syntax = "sql"
+names = "*.sql"
+
+[[comments.formats]]
+syntax = "xml"
+names = "*.xml *.xsd *.xsl *.xslt *.plist *.csproj *.props *.targets *.xaml"
+
+[[comments.formats]]
+syntax = "html"
+names = "*.html *.htm *.vue *.svelte"
+
+[[comments.formats]]
+syntax = "ruby"
+names = "*.rb *.rake *.gemspec *.podspec *.ru gemfile rakefile vagrantfile brewfile podfile"
+
+[[comments.formats]]
+syntax = "hash_script"
+names = """
+*.r *.ex *.exs *.bzl *.star build build.bazel workspace workspace.bazel module.bazel tiltfile
+*.graphql *.gql *.cmake cmakelists.txt *.vy *.vyi"""
+
+[[comments.formats]]
+syntax = "hash_commands"
+names = """
+makefile gnumakefile *.mk dockerfile dockerfile.* *.dockerfile containerfile justfile *.just
+*.conf *.fish"""
+
+[[comments.formats]]
+syntax = "hash_lines"
+names = """
+*ignore .env.example .env.sample .env.template codeowners requirements*.txt constraints*.txt
+manifest.in .gitattributes .mailmap .tool-versions procfile"""
+
+[[comments.formats]]
+syntax = "ini"
+names = """
+*.ini *.cfg *.properties .editorconfig .gitconfig .gitmodules .npmrc .flake8 .pylintrc
+.coveragerc"""
+
+[[comments.formats]]
+syntax = "skip"
+names = """
+*.md *.mdx *.markdown *.rst *.adoc *.txt license* licence* unlicense* copyright* notice* copying*
+authors* contributors* *.csv *.tsv *.jsonl *.ndjson *.svg *.pem *.crt *.cer *.key *.pub *.asc
+*.patch *.diff *.log *.snap *.stdout *.stderr *.golden .env .env.* *.env
+version cname .nvmrc .*-version .gitkeep .keep"""

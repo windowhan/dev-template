@@ -1,8 +1,22 @@
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from ci.check_documentation import CHAIN_LIMIT, GUIDE_LIMIT, RULES_LIMIT, check_documentation
+from ci import check_documentation as checker
+
+
+RULES_LIMIT, GUIDE_LIMIT, CHAIN_LIMIT = 1024, 1536, 4096
+POLICY = {
+    "rules_limit": RULES_LIMIT, "guide_limit": GUIDE_LIMIT, "chain_limit": CHAIN_LIMIT,
+    "required": [
+        "README.md", "ARCHITECTURE.md", "AGENTS.md", "ci/AGENTS.md", "docs/AGENTS.md", "docs/plans/AGENTS.md",
+        "docs/product/REQUIREMENTS.md", "docs/operations/SAFETY.md", "docs/operations/RUNBOOK.md",
+    ],
+    "guide_roots": ["src", "apps/*", "packages/*", "examples/*"],
+}
+check_documentation = partial(checker.check_documentation, policy=POLICY)
 
 
 class DocumentationTest(unittest.TestCase):
@@ -10,6 +24,8 @@ class DocumentationTest(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        excludes = frozenset({".git", "var", ".runtime"})
+        self.enterContext(patch("ci.check_markdown_links.walk_excludes", return_value=excludes))
         self.write("README.md", "[Docs](docs/)\n")
         self.write(".omp/RULES.md", "- Respect approval boundaries.\n")
         self.write("AGENTS.md", "- Assign one owner per file.\n")
@@ -99,6 +115,23 @@ class DocumentationTest(unittest.TestCase):
                     check_documentation(self.root)
                 self.write(f"{boundary}/AGENTS.md", "- Check the public interface.\n")
         self.assertEqual(check_documentation(self.root)["indexed"], 7)
+
+    def test_required_documents_guide_boundaries_and_limits_come_from_policy(self):
+        self.write("services/billing/src/main.py", "print('ok')")
+        self.write("src/main.py", "print('ok')")
+        policy = POLICY | {
+            "required": [*POLICY["required"], "docs/product/API.md"], "guide_roots": ["services/*"],
+            "guide_limit": 16,
+        }
+        with self.assertRaises(ValueError) as caught:
+            checker.check_documentation(self.root, policy)
+        message = str(caught.exception)
+        for expected in (
+            "필수 문서 누락: docs/product/API.md", "필수 문서 누락: services/billing/AGENTS.md",
+            "AGENTS.md: 29바이트, 지침 한도 16바이트 초과",
+        ):
+            self.assertIn(expected, message)
+        self.assertNotIn("src/AGENTS.md", message)
 
     def test_rejects_inherited_duplicates_but_not_unrelated_scopes(self):
         self.write("ci/AGENTS.md", "- Use relative links.\n")

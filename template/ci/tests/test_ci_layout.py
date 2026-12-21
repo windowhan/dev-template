@@ -1,10 +1,16 @@
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from ci.check_ci_layout import ROOT_FILES, WORKFLOWS, check_ci_layout
+from ci import check_ci_layout as checker
 
 
+POLICY = {
+    "files": ["AGENTS.md", "README.md", "check_documentation.py", "run.py"],
+    "workflows": {"quality.yml": "python3 ci/run.py", "doc-review.yml": "python3 ci/review_docs.py"},
+}
+check_ci_layout = partial(checker.check_ci_layout, policy=POLICY)
 WORKFLOW = (
     "permissions:\n  contents: read\nsteps:\n  - uses: actions/checkout@x\n"
     "    with:\n      persist-credentials: false\n      fetch-depth: 0\n"
@@ -21,18 +27,33 @@ class CiLayoutTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         (self.root / "ci/tests").mkdir(parents=True)
-        for name in ROOT_FILES:
+        for name in POLICY["files"]:
             (self.root / "ci" / name).write_text("", encoding="utf-8")
         self.workflows = self.root / ".github/workflows"
         self.workflows.mkdir(parents=True)
         readme = []
-        for name, command in WORKFLOWS.items():
+        for name, command in POLICY["workflows"].items():
             (self.workflows / name).write_text(WORKFLOW.replace("COMMAND", command), encoding="utf-8")
             readme.append(f"`{command}` · `.github/workflows/{name}`\n")
         (self.root / "ci/README.md").write_text("".join(readme), encoding="utf-8")
 
     def test_accepts_shared_entrypoint_layout(self):
         self.assertEqual(check_ci_layout(self.root)["workflows"], 2)
+
+    def test_registered_files_and_workflows_come_from_policy(self):
+        (self.root / "ci/check_licenses.py").write_text("", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "승인되지 않은 파일: check_licenses.py"):
+            check_ci_layout(self.root)
+        policy = {
+            "files": [*POLICY["files"], "check_licenses.py"],
+            "workflows": POLICY["workflows"] | {"release.yml": "python3 ci/release.py"},
+        }
+        with self.assertRaises(ValueError) as caught:
+            checker.check_ci_layout(self.root, policy)
+        message = str(caught.exception)
+        self.assertNotIn("check_licenses.py", message)
+        self.assertIn("필수 워크플로 누락: .github/workflows/release.yml", message)
+        self.assertIn("ci/README.md에 'python3 ci/release.py'", message)
 
     def test_accepts_separate_release_workflow(self):
         (self.workflows / "release.yml").write_text(
@@ -43,7 +64,7 @@ class CiLayoutTest(unittest.TestCase):
         self.assertEqual(check_ci_layout(self.root)["workflows"], 3)
 
     def test_each_required_workflow_must_exist_even_if_another_runs_its_command(self):
-        for name in WORKFLOWS:
+        for name in POLICY["workflows"]:
             with self.subTest(name=name):
                 workflow = self.workflows / name
                 workflow.rename(workflow.with_name("release.yml"))

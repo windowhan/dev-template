@@ -6,9 +6,14 @@ from pathlib import Path
 import re
 from urllib.parse import unquote, urlsplit
 
+if __package__:
+    from .policy import load_policy
+else:
+    from policy import load_policy
+
 
 DESCRIPTION = "프로젝트 안의 Markdown 상대 링크가 실제 경로를 가리키는지 검사한다."
-DEFAULT_EXCLUDES = frozenset({".git", ".runtime", ".venv", "node_modules", "target", "var", "__pycache__"})
+SHAPE = {"walk_excludes": [str]}
 FENCE = re.compile(r"^ {0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 INLINE_LINK = re.compile(
     r"(?P<code>`+).*?(?P=code)|"
@@ -19,13 +24,19 @@ INLINE_LINK = re.compile(
 REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(?:<([^>]+)>|(\S+))", re.MULTILINE)
 
 
-def project_directories(root: Path, excludes: frozenset[str] = DEFAULT_EXCLUDES):
+def walk_excludes() -> frozenset[str]:
+    return frozenset({".git", *load_policy("files", SHAPE)["walk_excludes"]})
+
+
+def project_directories(root: Path, excludes: frozenset[str] | None = None):
+    if excludes is None:
+        excludes = walk_excludes()
     for directory, names, files in os.walk(root):
         names[:] = sorted(name for name in names if name not in excludes)
         yield Path(directory), files
 
 
-def markdown_files(root: Path, excludes: frozenset[str] = DEFAULT_EXCLUDES) -> list[Path]:
+def markdown_files(root: Path, excludes: frozenset[str] | None = None) -> list[Path]:
     return sorted(
         directory / name
         for directory, files in project_directories(root, excludes)
@@ -91,7 +102,7 @@ def local_links(root: Path, document: Path, body: str, errors: list[str]):
             yield path
 
 
-def check_markdown_links(root: Path, excludes: frozenset[str] = DEFAULT_EXCLUDES) -> dict[str, int]:
+def check_markdown_links(root: Path, excludes: frozenset[str] | None = None) -> dict[str, int]:
     root = root.resolve()
     documents = markdown_files(root, excludes)
     errors: list[str] = []
@@ -109,9 +120,8 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--exclude", action="append", default=[])
     args = parser.parse_args()
-    excludes = DEFAULT_EXCLUDES | frozenset(args.exclude)
     try:
-        result = check_markdown_links(args.root, excludes)
+        result = check_markdown_links(args.root, walk_excludes() | frozenset(args.exclude))
     except (OSError, UnicodeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(f"Markdown {result['documents']}개, 로컬 링크 {result['local_links']}개 확인")

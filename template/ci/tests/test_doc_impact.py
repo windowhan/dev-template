@@ -6,9 +6,20 @@ import unittest
 from unittest.mock import patch
 
 from ci.change_set import ChangeSet
-from ci.check_doc_impact import check_impact
+from ci.check_doc_impact import check_impact, scope_rules
 
 
+POLICY = {"manifests": ["pyproject.toml"], "scopes": [
+    {"paths": [".omp/agents/**"], "scope": "roles", "owner": ".omp/README.md"},
+    {"paths": [".omp/RULES.md"], "scope": "omp", "owner": "docs/engineering/OMP.md"},
+    {"paths": ["**/*.md"]},
+    {"paths": [".omp/**"], "scope": "omp", "owner": "docs/engineering/OMP.md"},
+    {"paths": ["ci/**", ".github/workflows/**"], "scope": "ci", "owner": "ci/README.md"},
+    {"paths": ["examples/{name}/**"], "scope": "examples/{name}", "owner": "examples/{name}/README.md"},
+    {"paths": ["ops/**", "**/Dockerfile*"], "scope": "operations", "owner": "docs/operations/RUNBOOK.md"},
+    {"paths": ["**/tests/**", "**/test_*"], "scope": "testing", "owner": "docs/engineering/TESTING.md"},
+    {"paths": ["**"], "scope": "product", "owner": "docs/product/REQUIREMENTS.md", "structural": True},
+]}
 PROPOSAL = """## ADR-0001 로컬 저장소
 
 - 상태: 제안
@@ -57,8 +68,8 @@ class DocImpactTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", message)
 
-    def check(self, *exempt: str) -> dict[str, int]:
-        return check_impact(self.root, ChangeSet(self.root, "baseline"), list(exempt))
+    def check(self, *exempt: str, policy: dict = POLICY) -> dict[str, int]:
+        return check_impact(self.root, ChangeSet(self.root, "baseline"), list(exempt), policy)
 
     def test_only_the_changed_owner_counts_not_logs_comments_or_deletions(self):
         self.write("app.py", "value = 2\n")
@@ -114,6 +125,51 @@ class DocImpactTest(unittest.TestCase):
             self.assertIn(owner, str(caught.exception))
             self.write(owner, "Changed contract.\n")
         self.assertEqual(self.check()["scopes"], 6)
+
+    def test_scopes_follow_policy_order_named_segments_and_case(self):
+        policy = {"manifests": [], "scopes": [
+            {"paths": ["**/*.generated.py"]},
+            {"paths": ["services/{name}/**"], "scope": "services/{name}", "owner": "services/{name}/README.md"},
+            {"paths": ["**/tests/**"], "scope": "testing", "owner": "docs/TESTING.md"},
+            {"paths": ["lib/**"], "scope": "library", "owner": "docs/LIBRARY.md", "structural": True},
+        ]}
+        for path in (
+            "lib/client.generated.py", "services/billing/tests/test_app.py", "Tests/Api.cs", "lib/core.py",
+            "tools/run.sh",
+        ):
+            self.write(path, "new content\n")
+        with self.assertRaises(ValueError) as caught:
+            self.check(policy=policy)
+        message = str(caught.exception)
+        owners = ("services/billing/README.md", "docs/TESTING.md", "docs/LIBRARY.md", "ARCHITECTURE.md")
+        for owner in owners:
+            self.assertIn(f": {owner} 원문 갱신 필요", message)
+        for unowned in ("generated", "tools/run.sh", "services/billing/tests/test_app.py: docs/TESTING.md"):
+            self.assertNotIn(unowned, message)
+        for owner in owners[:3]:
+            self.write(owner, "Changed contract.\n")
+        result = self.check("architecture=공개 경계는 그대로임", policy=policy)
+        self.assertEqual((result["scopes"], result["waived"]), (4, 1))
+
+    def test_dependency_manifest_change_needs_architecture_without_adding_files(self):
+        self.write("app.py", "value = 2\n")
+        self.write("docs/product/REQUIREMENTS.md", "Return two.\n")
+        self.assertEqual(self.check()["scopes"], 1)
+        with self.assertRaisesRegex(ValueError, "app.py: ARCHITECTURE.md 원문 갱신 필요"):
+            self.check(policy=POLICY | {"manifests": ["app.py"]})
+
+    def test_invalid_scope_policy_is_rejected(self):
+        cases = (
+            ({"paths": ["src/**"], "scope": "product"}, "scope와 owner는 함께"),
+            ({"paths": ["src/**"], "structural": True}, "scope와 owner는 함께"),
+            ({"paths": [], "scope": "product", "owner": "docs/PRODUCT.md"}, "경로 패턴이 하나 이상"),
+            ({"paths": ["apps/{name}/**", "tools/**"], "scope": "apps/{name}", "owner": "docs/APPS.md"}, "모든 경로 패턴"),
+            ({"paths": ["apps/{name}/{name}/**"], "scope": "apps", "owner": "docs/APPS.md"}, "경로 패턴을 해석할 수 없습니다"),
+        )
+        for rule, expected in cases:
+            with self.subTest(rule=rule):
+                with self.assertRaisesRegex(ValueError, r"policy\.toml: .*" + expected):
+                    scope_rules({"manifests": [], "scopes": [rule]})
 
     def test_documentation_only_needs_no_exemption_but_adr_history_is_protected(self):
         self.write("docs/product/REQUIREMENTS.md", "Clarify the expected result.\n")

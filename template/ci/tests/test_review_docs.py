@@ -14,6 +14,12 @@ from ci import review_docs
 from ci.change_set import ChangeSet
 
 
+POLICY = {"max_cost_usd": 0.5, "max_minutes": 7, "material_chars": 100_000, "max_paths": 400}
+IMPACT = {"manifests": [], "scopes": [
+    {"paths": ["**/*.md"]},
+    {"paths": ["ci/**"], "scope": "ci", "owner": "ci/README.md"},
+    {"paths": ["**"], "scope": "product", "owner": "docs/product/REQUIREMENTS.md"},
+]}
 ROLE = "---\r\nname: doc-reviewer\r\ndescription: 판정\r\ntools: read\r\n---\r\n\r\n기준 시점의 리뷰 기준.\r\n"
 CONFIG = "modelRoles:\n  reviewer: baseline/model\n"
 FAKE_OMP = """#!{python}
@@ -84,7 +90,7 @@ class ReviewDocsTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", message)
 
-    def review(self, reviews=(), *exempt, base="baseline", exit_code=0, stdout=None, stderr=""):
+    def review(self, reviews=(), *exempt, base="baseline", exit_code=0, stdout=None, stderr="", **limits):
         call = self.state / "call.json"
         call.unlink(missing_ok=True)
         body = json.dumps({"reviews": list(reviews)}) if stdout is None else stdout
@@ -93,7 +99,9 @@ class ReviewDocsTest(unittest.TestCase):
         (self.state / "stderr").write_text(stderr, encoding="utf-8")
         output = StringIO()
         with redirect_stdout(output):
-            status = review_docs.review(self.root, ChangeSet(self.root, base), list(exempt))
+            status = review_docs.review(
+                self.root, ChangeSet(self.root, base), list(exempt), POLICY | limits, IMPACT,
+            )
         received = json.loads(call.read_text(encoding="utf-8")) if call.exists() else None
         return status, output.getvalue(), received
 
@@ -190,8 +198,7 @@ class ReviewDocsTest(unittest.TestCase):
         self.assertEqual((status, call), (0, None))
         self.assertIn("문서 의미 리뷰 미완료: 비교 기준 커밋에", output)
 
-        with patch.object(review_docs, "MAX_PATHS", 0):
-            status, output, call = self.review([finding()])
+        status, output, call = self.review([finding()], max_paths=0)
         self.assertEqual((status, call), (0, None))
         self.assertIn("한도 0개", output)
 
@@ -224,6 +231,8 @@ class ReviewDocsTest(unittest.TestCase):
         self.assertLessEqual(isolated, set(argv))
         self.assertNotIn("--tools", argv)
         self.assertEqual(argv[argv.index("--model") + 1], "reviewer")
+        self.assertEqual(argv[argv.index("--max-cost") + 1], "0.5")
+        self.assertEqual(argv[argv.index("--max-time") + 1], "7m")
         workdir = Path(call["cwd"]).resolve()
         self.assertEqual(call["cwd_entries"], [])
         self.assertNotIn(self.root, (workdir, *workdir.parents))
@@ -236,8 +245,7 @@ class ReviewDocsTest(unittest.TestCase):
         self.commit("add module")
         self.write("new_module.py", "VALUE = 1\n")
         self.write(".gitattributes", "app.py -diff\n")
-        with patch.object(review_docs, "MATERIAL_LIMIT", 600):
-            first, second = (self.review([finding("consistent")])[2]["system"] for _ in range(2))
+        first, second = (self.review([finding("consistent")], material_chars=600)[2]["system"] for _ in range(2))
         mark = re.search(r"<(review-[0-9a-f]{16})>", first)[1]
         self.assertNotIn(mark, second)
         outside = re.sub(rf"<{mark}>\n.*?\n</{mark}>", "", first, flags=re.DOTALL)

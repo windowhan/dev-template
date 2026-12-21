@@ -13,6 +13,7 @@
 | `docs/plans/AGENTS.md`, `docs/plans/active/*.md` | 승인 범위·제외 범위·근거·검증·완료 조건뿐 아니라 재개 정본과 다음 안전한 작업을 남기는 계약을 계획 양식에 반영했다. 제품별 active 계획은 가져오지 않았다. |
 | `ci/rust_project/check_file_size.py`, `ci/rust_project/file_size.toml` | 코드 파일의 줄 수 상한과 파일별 예외 상한을 채택했다. Rust 소스만 보던 대상을 주석 검사가 읽는 모든 코드 파일로 넓혔다. 새 프로젝트에는 기존 대형 파일이 없으므로 기준선 생성 명령과 기존 파일용 별도 상한은 옮기지 않았다. |
 | `ci/layout/policy.toml`의 `forbidden_tracked_paths` | 추적하면 안 되는 경로를 막는 검사를 채택했다. 금지 목록을 따로 두지 않고 저장소의 `.gitignore`에 걸리는 추적 파일을 찾는다. |
+| `ci/{docs,layout,rust_project}/policy.toml`, `ci/docs/policy.py` | 프로젝트마다 다른 값을 검사기 코드에서 분리하고, 모르는 키와 형식이 다른 값을 거부하는 방식을 채택했다. 파이프라인별 파일 대신 `ci/policy.toml` 하나를 표로 나눴다. 비교 기준 커밋의 정책을 읽는 `ci/base/revision_policy.py`는 옮기지 않았다. |
 | `ci/docs/check_documentation.py`의 본문 순환·지침 문구 검사, `ci/layout/policy.toml`의 `allowed_guidance_files`·`forbid_new_files`, `ci/layout/check_ci_readme.py` | 채택하지 않았다. 본문 순환 검사는 템플릿 문서의 링크 구조를 먼저 한 방향으로 고쳐야 한다. 지침의 필수·금지 문구와 `AGENTS.md` 허용 위치는 프로젝트가 정할 내용이 있어야 의미가 있다. README 표 대조는 YAML을 읽는 데 Ruby가 필요하다. |
 | `ci/rust_project/{check_dependencies,report_dependencies}.py`, `scripts/merge_checked.py`, `.github/workflows/merge-checked.yml` | 채택하지 않았다. 모듈 의존 방향 검사는 Rust 전용이고 tree-sitter 설치가 필요하다. 검사 통과 후 병합은 쓰기 권한 워크플로와 필수 검사 목록을 프로젝트가 정할 때 도입할 항목이다. 이전 기준의 `ci/v2_architecture/`, `ci/option_matching/`은 현재 기준에 없다. |
 | `v1/src/{main,lib}.rs`, `v2/runtime/src/bin/`, `log-relay/src/config.rs`, `src/resell_hub/`, `v2/migration.py` | 명령 진입점과 핵심 로직 분리, 명시적인 설정 오류, 외부 서비스 없이 실패를 재현하는 방식을 Rust·Python 예제로 구현했다. 원본의 거래·수집 코드는 제품 고유 구현이다. |

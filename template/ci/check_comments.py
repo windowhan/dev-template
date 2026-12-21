@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ast
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 import fnmatch
 import io
 from pathlib import Path
@@ -12,31 +13,21 @@ import tokenize
 if __package__:
     from . import check_markdown_links as md
     from .change_set import project_files
+    from .policy import load_policy, policy_error
 else:
     import check_markdown_links as md
     from change_set import project_files
+    from policy import load_policy, policy_error
 
 
 DESCRIPTION = "코드에 URL도 등록된 지시도 없는 주석이나 docstring이 없는지 검사한다."
-URL = re.compile(r"https?://\S")
-DIRECTIVES = {
-    "go": (
-        r"//go:[a-z_]+(?:\s.*)?|//export\s+\w+|//line\s+\S+:\d+(?::\d+)?"
-        r"|//\s*#cgo\s.+|//\s*#include\s*[<\"][^>\"]+[>\"]"
-    ),
-    "spdx": (
-        r"[/#*;%<!-]*\s*SPDX-License-Identifier:\s*\(*[\w.+-]+\)*"
-        r"(?:\s+(?:AND|OR|WITH)\s+\(*[\w.+-]+\)*)*\s*(?:\*+/|-->)?"
-    ),
-    "dockerfile": r"#\s*(?:syntax|escape|check)\s*=\s*\S+",
-    "vyper": (
-        r"#\s*pragma\s+(?:version|evm-version|optimize|experimental-codegen|enable-decimals|nonreentrancy)"
-        r"(?:\s+[\w.^~<>=,*+-]+)*|#\s*@version\s+[\w.^~<>=,*+-]+"
-    ),
-    "ruby": r"#\s*(?:frozen_string_literal|encoding|coding|warn_indent|shareable_constant_value):\s*[\w-]+",
-    "typescript": r"///\s*<(?:reference|amd-module|amd-dependency)\s[^>]*/>",
+SHAPE = {
+    "formats": [{"syntax": str, "names": str}],
+    "directives": {str: str},
+    "shebangs": {str: str},
+    "syntaxes": {str: {"comments": [str], "strings?": [str], "nested?": [str]}},
 }
-DIRECTIVE = re.compile("|".join(DIRECTIVES.values()), re.ASCII)
+URL = re.compile(r"https?://\S")
 YAML_BLOCK_SCALAR = re.compile(r"(?:^|\s)[|>](?:[+-]?([1-9])?|([1-9])[+-]?)$")
 YAML_SCALAR_OPENERS = ":-[{,?"
 YAML_RUN_KEY = re.compile(r"(?:^|[\s-])run:\s*$")
@@ -292,63 +283,67 @@ def html_comments(text: str) -> Iterator[Comment]:
             yield skipped + line, comment
 
 
-FORMATS: tuple[tuple[Scanner | None, str], ...] = (
-    (None, "*.lock *.lock.* *-lock.json *-lock.yaml *.lockfile *.sum *.resolved"),
-    (python_comments, "*.py *.pyi"),
-    (yaml_comments, "*.yml *.yaml .clang-format .clang-tidy"),
-    (shell_script_comments, "*.sh *.bash *.zsh *.ksh .bashrc .bash_profile .zshrc .profile .envrc"),
-    (TOML, "*.toml pipfile"),
-    (RUST, "*.rs"),
-    (GO, "*.go go.mod go.work"),
-    (JAVASCRIPT, "*.js *.jsx *.mjs *.cjs *.ts *.tsx *.mts *.cts"),
-    (
-        C_FAMILY,
-        "*.c *.h *.cc *.cpp *.cxx *.hh *.hpp *.hxx *.m *.mm *.cs *.java *.sol *.yul *.move *.cairo *.proto"
-        " *.groovy *.gradle jenkinsfile *.scss *.sass *.less *.json *.jsonc *.json5 *.webmanifest",
-    ),
-    (NESTED_C_FAMILY, "*.kt *.kts *.swift *.scala *.sc *.dart"),
-    (CSS, "*.css"),
-    (PHP, "*.php"),
-    (HASH_OR_C, "*.tf *.tfvars *.hcl *.nix"),
-    (SQL, "*.sql"),
-    (XML, "*.xml *.xsd *.xsl *.xslt *.plist *.csproj *.props *.targets *.xaml"),
-    (html_comments, "*.html *.htm *.vue *.svelte"),
-    (RUBY, "*.rb *.rake *.gemspec *.podspec *.ru gemfile rakefile vagrantfile brewfile podfile"),
-    (
-        HASH_SCRIPT,
-        "*.r *.ex *.exs *.bzl *.star build build.bazel workspace workspace.bazel module.bazel tiltfile"
-        " *.graphql *.gql *.cmake cmakelists.txt *.vy *.vyi",
-    ),
-    (
-        HASH_COMMANDS,
-        "makefile gnumakefile *.mk dockerfile dockerfile.* *.dockerfile containerfile justfile *.just *.conf *.fish",
-    ),
-    (
-        HASH_LINES,
-        "*ignore .env.example .env.sample .env.template codeowners requirements*.txt constraints*.txt manifest.in"
-        " .gitattributes .mailmap .tool-versions procfile",
-    ),
-    (INI, "*.ini *.cfg *.properties .editorconfig .gitconfig .gitmodules .npmrc .flake8 .pylintrc .coveragerc"),
-    (
-        None,
-        "*.md *.mdx *.markdown *.rst *.adoc *.txt license* licence* unlicense* copyright* notice* copying*"
-        " authors* contributors* *.csv *.tsv *.jsonl *.ndjson *.svg *.pem *.crt *.cer *.key *.pub *.asc"
-        " *.patch *.diff *.log *.snap *.stdout *.stderr *.golden .env .env.* *.env"
-        " version cname .nvmrc .*-version .gitkeep .keep",
-    ),
-)
-MATCHERS = tuple((re.compile("|".join(map(fnmatch.translate, names.split()))), scan) for scan, names in FORMATS)
-SHEBANGS: dict[str, Scanner] = {
-    **dict.fromkeys(("sh", "bash", "zsh", "ksh", "dash"), shell_script_comments),
-    **dict.fromkeys(("node", "deno", "bun"), JAVASCRIPT),
-    "python": python_comments,
-    "ruby": RUBY,
+SYNTAXES: dict[str, Scanner | None] = {
+    "skip": None, "python": python_comments, "yaml": yaml_comments, "shell": shell_script_comments,
+    "html": html_comments, "toml": TOML, "rust": RUST, "go": GO, "javascript": JAVASCRIPT,
+    "c_family": C_FAMILY, "nested_c_family": NESTED_C_FAMILY, "css": CSS, "php": PHP, "hash_or_c": HASH_OR_C,
+    "sql": SQL, "xml": XML, "ruby": RUBY, "hash_script": HASH_SCRIPT, "hash_commands": HASH_COMMANDS,
+    "hash_lines": HASH_LINES, "ini": INI,
 }
 
 
-def _scanner(path: Path) -> Scanner | None:
+@dataclass(frozen=True)
+class Rules:
+    formats: tuple[tuple[re.Pattern[str], Scanner | None], ...]
+    shebangs: dict[str, Scanner | None]
+    directive: re.Pattern[str]
+
+
+def _custom_syntax(where: str, syntax: dict) -> Scanner:
+    nested = tuple(syntax.get("nested", ("", "")))
+    strings = tuple(syntax.get("strings", ()))
+    if not syntax["comments"] or len(nested) != 2 or ("nested" in syntax and not all(nested)):
+        raise policy_error(where, "주석 정규식이 하나 이상, nested에는 여는 기호와 닫는 기호가 필요합니다")
+    try:
+        for pattern in (*syntax["comments"], *strings):
+            if re.compile(pattern, re.MULTILINE).fullmatch(""):
+                raise policy_error(where, f"정규식 {pattern!r}가 빈 문자열과 일치합니다")
+        return lexer(tuple(syntax["comments"]), strings, nested)
+    except re.error as error:
+        raise policy_error(where, f"정규식을 해석할 수 없습니다: {error}") from error
+
+
+def comment_rules(policy: dict | None = None) -> Rules:
+    if policy is None:
+        policy = load_policy("comments", SHAPE)
+    syntaxes = dict(SYNTAXES)
+    for name, syntax in policy["syntaxes"].items():
+        if name in SYNTAXES:
+            raise policy_error(f"comments.syntaxes.{name}", "기본 문법과 같은 이름입니다")
+        syntaxes[name] = _custom_syntax(f"comments.syntaxes.{name}", syntax)
+    formats = []
+    for index, row in enumerate(policy["formats"]):
+        names = row["names"].lower().split()
+        if row["syntax"] not in syntaxes or not names:
+            raise policy_error(
+                f"comments.formats[{index}]", f"등록된 문법 이름과 파일 이름 패턴이 필요합니다: {row['syntax']}",
+            )
+        formats.append((re.compile("|".join(map(fnmatch.translate, names))), syntaxes[row["syntax"]]))
+    for program, name in policy["shebangs"].items():
+        if name not in syntaxes:
+            raise policy_error(f"comments.shebangs.{program}", f"등록되지 않은 문법입니다: {name}")
+    try:
+        directive = re.compile("|".join(policy["directives"].values()) or "(?!)", re.ASCII)
+    except re.error as error:
+        raise policy_error("comments.directives", f"정규식을 해석할 수 없습니다: {error}") from error
+    return Rules(
+        tuple(formats), {program: syntaxes[name] for program, name in policy["shebangs"].items()}, directive,
+    )
+
+
+def _scanner(path: Path, rules: Rules) -> Scanner | None:
     name = path.name.lower()
-    for names, scan in MATCHERS:
+    for names, scan in rules.formats:
         if names.match(name):
             return scan
     with path.open("rb") as stream:
@@ -356,8 +351,8 @@ def _scanner(path: Path) -> Scanner | None:
     if not head.strip() or b"\0" in head:
         return None
     program = SHEBANG.match(head)
-    if program and program[1].decode() in SHEBANGS:
-        return SHEBANGS[program[1].decode()]
+    if program and program[1].decode() in rules.shebangs:
+        return rules.shebangs[program[1].decode()]
     raise LookupError(f"*{path.suffix.lower()}" if path.suffix else name)
 
 
@@ -372,10 +367,13 @@ def _project_files(root: Path) -> list[Path]:
     return sorted(path for path in listed if (root / path).is_file() and not (root / path).is_symlink())
 
 
-def code_files(root: Path, unknown: dict[str, list[Path]]) -> Iterator[tuple[Path, Scanner]]:
+def code_files(
+    root: Path, unknown: dict[str, list[Path]], rules: Rules | None = None,
+) -> Iterator[tuple[Path, Scanner]]:
+    rules = rules or comment_rules()
     for relative in _project_files(root):
         try:
-            scan = _scanner(root / relative)
+            scan = _scanner(root / relative, rules)
         except LookupError as missing:
             unknown.setdefault(missing.args[0], []).append(relative)
             continue
@@ -383,12 +381,13 @@ def code_files(root: Path, unknown: dict[str, list[Path]]) -> Iterator[tuple[Pat
             yield relative, scan
 
 
-def check_comments(root: Path) -> dict[str, int]:
+def check_comments(root: Path, policy: dict | None = None) -> dict[str, int]:
     root = root.resolve()
+    rules = comment_rules(policy)
     errors: list[str] = []
     unknown: dict[str, list[Path]] = {}
     files = allowed = directives = 0
-    for relative, scan in code_files(root, unknown):
+    for relative, scan in code_files(root, unknown, rules):
         files += 1
         try:
             text = (root / relative).read_text(encoding="utf-8-sig")
@@ -402,13 +401,14 @@ def check_comments(root: Path) -> dict[str, int]:
                 continue
             if URL.search(comment):
                 allowed += 1
-            elif DIRECTIVE.fullmatch(comment.strip()):
+            elif rules.directive.fullmatch(comment.strip()):
                 directives += 1
             else:
                 errors.append(f"{relative}:{line}: URL 없는 주석: {comment.strip()[:80]}")
         errors += [f"{relative}:{line}: docstring 또는 문자열만 있는 문장" for line in strings]
     errors += [
-        f"{paths[0]}: 형식 표에 없어 주석을 판별할 수 없습니다 ({kind}, 파일 {len(paths)}개). FORMATS에 등록하세요"
+        f"{paths[0]}: 형식 표에 없어 주석을 판별할 수 없습니다 ({kind}, 파일 {len(paths)}개). "
+        "ci/policy.toml의 [[comments.formats]]에 등록하세요"
         for kind, paths in sorted(unknown.items())
     ]
     if errors:

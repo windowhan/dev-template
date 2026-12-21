@@ -8,38 +8,50 @@ import re
 if __package__:
     from .change_set import ChangeSet, push_base
     from .check_adr import approved_before, check_adr
+    from .policy import load_policy, path_pattern, policy_error
 else:
     from change_set import ChangeSet, push_base
     from check_adr import approved_before, check_adr
+    from policy import load_policy, path_pattern, policy_error
 
 
 DESCRIPTION = "Git 변경별 담당 문서 갱신 또는 해당 변경의 면제 사유를 검증한다."
+SHAPE = {
+    "manifests": [str],
+    "scopes": [{"paths": [str], "scope?": str, "owner?": str, "structural?": bool}],
+}
 ARCHITECTURE = Path("ARCHITECTURE.md")
 DECISIONS = Path("docs/decisions")
-MANIFESTS = {"Cargo.toml", "pyproject.toml", "package.json", "go.mod", "requirements.txt"}
+FIELD = re.compile(r"\{(\w+)\}")
+Rule = tuple[list[re.Pattern[str]], dict]
 
 
-def _owners(path: Path, structural: bool):
-    area = path.parts[0]
-    if path.parts[:2] == (".omp", "agents"):
-        yield "roles", Path(".omp/README.md")
-    elif path.suffix.lower() == ".md" and path != Path(".omp/RULES.md"):
+def scope_rules(policy: dict) -> list[Rule]:
+    rules = []
+    for index, rule in enumerate(policy["scopes"]):
+        patterns = [path_pattern(glob) for glob in rule["paths"]]
+        fields = set(FIELD.findall(rule.get("scope", "") + rule.get("owner", "")))
+        where = f"doc_impact.scopes[{index}]"
+        if not patterns or ("scope" in rule) != ("owner" in rule) or ("structural" in rule and "scope" not in rule):
+            raise policy_error(where, "경로 패턴이 하나 이상 필요하고 scope와 owner는 함께 적어야 합니다")
+        if any(fields - pattern.groupindex.keys() for pattern in patterns):
+            raise policy_error(where, "scope와 owner의 {이름}은 모든 경로 패턴에 있어야 합니다")
+        rules.append((patterns, rule))
+    return rules
+
+
+def _owners(rules: list[Rule], manifests: list[str], path: Path, structural: bool):
+    name = path.as_posix()
+    for patterns, rule in rules:
+        match = next((found for pattern in patterns if (found := pattern.fullmatch(name))), None)
+        if match is None:
+            continue
+        if "scope" in rule:
+            scope, owner = (FIELD.sub(lambda field: match[field[1]], rule[key]) for key in ("scope", "owner"))
+            yield scope, Path(owner)
+            if rule.get("structural") and (structural or path.name in manifests):
+                yield "architecture", ARCHITECTURE
         return
-    elif area == ".omp":
-        yield "omp", Path("docs/engineering/OMP.md")
-    elif area == "ci" or path.parts[:2] == (".github", "workflows"):
-        yield "ci", Path("ci/README.md")
-    elif area == "examples" and len(path.parts) >= 3:
-        name = path.parts[1]
-        yield f"examples/{name}", Path("examples", name, "README.md")
-    elif area in {"deploy", "infra", "ops"} or path.name.startswith("Dockerfile"):
-        yield "operations", Path("docs/operations/RUNBOOK.md")
-    elif "tests" in path.parts[:-1] or path.name.startswith("test_"):
-        yield "testing", Path("docs/engineering/TESTING.md")
-    else:
-        yield "product", Path("docs/product/REQUIREMENTS.md")
-        if structural or path.name in MANIFESTS:
-            yield "architecture", ARCHITECTURE
 
 
 def _content(body: str) -> str:
@@ -78,10 +90,15 @@ def exemption_source(changes: ChangeSet, local: dict[str, str]):
     return lookup
 
 
-def impact_scopes(root: Path, changes: ChangeSet) -> tuple[dict[tuple[str, Path], set[Path]], set[Path]]:
+def impact_scopes(
+    root: Path, changes: ChangeSet, policy: dict | None = None,
+) -> tuple[dict[tuple[str, Path], set[Path]], set[Path]]:
+    if policy is None:
+        policy = load_policy("doc_impact", SHAPE)
+    rules = scope_rules(policy)
     required: dict[tuple[str, Path], set[Path]] = {}
     for path in changes.paths:
-        for owner in _owners(path, path in changes.structural):
+        for owner in _owners(rules, policy["manifests"], path, path in changes.structural):
             required.setdefault(owner, set()).add(path)
     owners = {doc for _, doc in required}
     owners.add(ARCHITECTURE)
@@ -91,13 +108,15 @@ def impact_scopes(root: Path, changes: ChangeSet) -> tuple[dict[tuple[str, Path]
     return required, updated
 
 
-def check_impact(root: Path, changes: ChangeSet, exempt: list[str]) -> dict[str, int]:
+def check_impact(
+    root: Path, changes: ChangeSet, exempt: list[str], policy: dict | None = None,
+) -> dict[str, int]:
     local = exemptions(exempt)
     previous = None
     if any(p.is_relative_to(DECISIONS) and p.name != "README.md" for p in changes.paths):
         previous = changes.previous_adrs()
     approved = check_adr(root, previous)
-    required, updated = impact_scopes(root, changes)
+    required, updated = impact_scopes(root, changes, policy)
     if ARCHITECTURE in updated and previous is not None and any(
         not approved_before(previous.get(path, "")) for path in approved & changes.paths
     ):

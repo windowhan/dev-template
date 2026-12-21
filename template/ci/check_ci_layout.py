@@ -3,28 +3,14 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+if __package__:
+    from .policy import load_policy
+else:
+    from policy import load_policy
+
 
 DESCRIPTION = "CI 파일 배치와 로컬/Actions 검증 진입점의 일치를 검사한다."
-ROOT_FILES = {
-    "AGENTS.md",
-    "README.md",
-    "__init__.py",
-    "check_ci_layout.py",
-    "change_set.py",
-    "check_adr.py",
-    "check_comments.py",
-    "check_doc_impact.py",
-    "check_documentation.py",
-    "check_file_size.py",
-    "check_markdown_links.py",
-    "check_omp.py",
-    "check_repository_hygiene.py",
-    "policy.py",
-    "policy.toml",
-    "review_docs.py",
-    "run.py",
-}
-WORKFLOWS = {"quality.yml": "python3 ci/run.py", "doc-review.yml": "python3 ci/review_docs.py"}
+SHAPE = {"files": [str], "workflows": {str: str}}
 COMPARISON = (
     "contents: read",
     "persist-credentials: false",
@@ -34,19 +20,21 @@ COMPARISON = (
 )
 
 
-def check_ci_layout(root: Path) -> dict[str, int]:
+def check_ci_layout(root: Path, policy: dict | None = None) -> dict[str, int]:
     root = root.resolve()
+    if policy is None:
+        policy = load_policy("ci_layout", SHAPE)
     ci = root / "ci"
     workflows = root / ".github/workflows"
     errors: list[str] = []
 
-    missing = sorted(name for name in ROOT_FILES if not (ci / name).is_file())
+    missing = sorted(name for name in policy["files"] if not (ci / name).is_file())
     if missing:
         errors.append("필수 CI 파일 누락: " + ", ".join(missing))
 
     unexpected = sorted(
         path.name for path in ci.iterdir()
-        if path.is_file() and path.name not in ROOT_FILES
+        if path.is_file() and path.name not in policy["files"]
     )
     if unexpected:
         errors.append("ci/ 바로 아래의 승인되지 않은 파일: " + ", ".join(unexpected))
@@ -60,7 +48,7 @@ def check_ci_layout(root: Path) -> dict[str, int]:
         errors.append("CI 테스트는 ci/tests/에 둡니다: " + ", ".join(map(str, misplaced_tests)))
 
     documented = []
-    for name, command in WORKFLOWS.items():
+    for name, command in policy["workflows"].items():
         workflow = workflows / name
         relative = workflow.relative_to(root)
         documented += [command, relative.as_posix()]

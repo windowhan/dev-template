@@ -88,6 +88,9 @@ class ChangeSetTest(unittest.TestCase):
         self.commit("update")
         changes = ChangeSet(self.root, "HEAD~1")
         self.assertEqual(changes.previous_adrs(), {first: "결정\n", second: "old\n"})
+        listed = {first, second, Path("docs/decisions/README.md"), Path("docs/decisions/archive/extra.txt")}
+        self.assertEqual(changes.base_files(Path("docs/decisions")), listed)
+        self.assertEqual(changes.base_files(Path("docs/plans")), set())
         self.assertEqual(changes.old_text(first), "결정\n")
         self.assertIsNone(changes.old_text(Path("docs/decisions/2.md")))
         self.assertEqual(changes.structural, {second, Path("docs/decisions/2.md")})

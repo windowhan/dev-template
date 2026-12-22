@@ -125,6 +125,9 @@ class ChangeSet:
                 return _git(self.root, "cat-file", "blob", oid).decode(errors=errors)
         return None
 
+    def base_files(self, directory: Path) -> set[Path]:
+        return {path for path, _ in self._blobs(directory)}
+
     def previous_adrs(self) -> dict[Path, str]:
         directory = Path("docs/decisions")
         return {

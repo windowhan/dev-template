@@ -24,6 +24,7 @@
 | 경로 | 답하는 질문 |
 |---|---|
 | [decisions/](decisions/) | 어떤 대안을 비교했고 왜 선택했는가? |
+| [plans/future/](plans/future/) | 아직 결정하지 않았거나 승인받지 않은 일은 무엇인가? |
 | [plans/active/](plans/active/) | 지금 승인된 범위와 남은 완료 조건은 무엇인가? |
 | [plans/completed/](plans/completed/) | 과거 시도에서 무엇을 확인했고 무엇을 못 했는가? |
 

@@ -61,7 +61,7 @@ my-project/
 │   ├── README.md             검사별 기준과 실패 조건
 │   ├── run.py                로컬과 Actions의 공통 진입점
 │   ├── policy.toml           프로젝트마다 다른 검사 값
-│   ├── check_*.py            검사 9개
+│   ├── check_*.py            검사 10개
 │   ├── change_set.py         Git 비교와 파일 목록
 │   ├── policy.py             정책 파일 읽기
 │   ├── review_docs.py        문서 의미 리뷰
@@ -73,7 +73,7 @@ my-project/
 │   ├── engineering/          DEVELOPMENT, RESEARCH, PLANS, QUALITY, TESTING, REVIEW, GIT, OMP
 │   ├── operations/           SAFETY, RUNBOOK
 │   ├── decisions/            ADR 양식과 목록
-│   └── plans/                AGENTS.md, active/, completed/
+│   └── plans/                AGENTS.md, future/, active/, completed/
 └── examples/                 --starter를 지정했을 때만 생성
     ├── python-cli/           AGENTS.md, README.md, src/, tests/
     └── rust-cli/             AGENTS.md, README.md, src/, tests/
@@ -107,12 +107,12 @@ OMP가 각 파일을 누구에게 전달하는지는 [OMP 개발 환경](templat
 
 `ci/check_documentation.py`는 다음 중 하나라도 어긋나면 실패합니다. 기준은 [문서 검사](template/ci/README.md#문서-검사)에 있습니다.
 
-- **필수 문서**: README, `ARCHITECTURE.md`, 고정 규칙, 루트·`ci/`·`docs/`·`docs/plans/`의 `AGENTS.md`, 문서 목차, 요구사항, 안전 기준, 운영 절차, 결정과 계획 기록의 색인이 있어야 합니다.
+- **필수 문서**: README, `ARCHITECTURE.md`, 고정 규칙, 루트·`ci/`·`docs/`·`docs/plans/`의 `AGENTS.md`, 문서 목차, 요구사항, 안전 기준, 운영 절차, 결정 기록의 색인이 있어야 합니다.
 - **코드 영역의 지침**: `src/`, `apps/*/`, `packages/*/`, `examples/*/`에 코드가 생기면 그 영역의 `AGENTS.md`가 있어야 합니다.
 - **분량**: 고정 규칙은 1,024바이트, `AGENTS.md` 하나는 1,536바이트, 고정 규칙과 한 경로의 상위 지침을 합쳐 4,096바이트를 넘을 수 없습니다.
 - **중복과 자동 삽입**: 제목만 있는 지침, 상위 지침과 같은 줄, `@경로` 삽입은 허용하지 않습니다. `.omp/AGENTS.md`, 하위 폴더의 `.omp/`, `CLAUDE.md`처럼 지침을 가리거나 경쟁하는 파일도 허용하지 않습니다.
-- **색인**: `ARCHITECTURE.md`와 `docs/`의 문서는 목차에 한 행씩만 있어야 합니다. 결정과 계획 기록은 각 폴더의 `README.md`에만 색인합니다.
-- **링크**: 모든 Markdown은 README나 지침에서 링크를 따라 도달할 수 있어야 하고, 상대 링크는 프로젝트 안의 실제 파일을 가리켜야 합니다.
+- **색인**: `ARCHITECTURE.md`와 `docs/`의 문서는 목차에 한 행씩만 있어야 합니다. 결정 기록은 그 폴더의 `README.md`에만 색인하고, 계획 항목은 색인하지 않습니다.
+- **링크**: 계획 항목을 뺀 모든 Markdown은 README나 지침에서 링크를 따라 도달할 수 있어야 하고, 상대 링크는 프로젝트 안의 실제 파일을 가리켜야 합니다.
 
 필수 문서, 코드 영역, 분량 한도는 [정책 파일](#프로젝트마다-다른-값은-정책-파일에-둡니다)에서 바꿉니다.
 
@@ -147,6 +147,23 @@ ADR(아키텍처 결정 기록)은 `docs/decisions/NNNN-이름.md`에 한 건씩
 - **이력**: 승인한 결정은 내용을 고치거나 지우거나 이름을 바꿀 수 없습니다. 바꾸려면 새 ADR을 승인하고 두 문서를 서로 연결해 이전 것을 `대체됨`으로 둡니다.
 - **구조 변경과의 연결**: `ARCHITECTURE.md`를 고치면 같은 변경에서 ADR을 새로 승인해야 합니다. 단순한 설명 정정이면 `adr` 면제 사유를 남깁니다.
 - **승인 주체**: 검사는 형식과 이력만 봅니다. 승인은 의사 결정권자가 하며, 에이전트가 승인을 추정해 상태를 바꾸지 않도록 절차에 적었습니다.
+
+### 계획은 항목마다 한 파일로 두고 폴더로 상태를 나타냅니다
+
+결정하지 않은 질문과 해야 할 작업은 `docs/plans/` 아래에 항목마다 한 파일로 둡니다. 상태는 문서 안에 적지 않고 항목이 놓인 폴더가 나타냅니다. `ci/check_plans.py`가 강제합니다.
+
+| 폴더 | 들어올 수 있는 항목 |
+|---|---|
+| `future/` | 승인 줄과 판정 줄이 없는 항목입니다. 결정하지 않은 질문과 승인받지 않은 작업을 둡니다. |
+| `active/` | 승인 줄(`- 승인: 날짜 승인자`)이 있고, 완료 조건 가운데 충족하지 않은 것이 남은 항목입니다. |
+| `completed/` | 판정 줄(`- 판정: 완료` 또는 `중단`과 날짜)과 판정 근거가 있는 항목입니다. 판정이 완료이면 완료 조건이 모두 체크되어 있어야 합니다. |
+
+- **항목당 한 파일**: 파일 이름은 `NNNN-short-title.md`이고 첫 줄은 `# PLAN-NNNN 제목`입니다. `docs/plans/`에 목록 문서나 다른 파일을 두면 실패합니다.
+- **상태에 맞는 폴더**: 승인을 적은 항목이 `future/`에 남아 있거나 조건을 모두 체크한 항목이 `active/`에 남아 있으면 실패합니다. 조건을 채우지 않고 옮겨도 실패합니다. 문서 안에 `- 상태:` 줄을 쓰면 실패합니다.
+- **번호와 이력**: 번호는 세 폴더를 통틀어 한 번만 쓰므로 복사하면 실패합니다. 비교 기준 커밋에 있던 번호가 사라져도 실패하므로, 항목을 지우고 다른 문서로 다시 쓸 수 없습니다. `completed/`에 들어간 항목은 꺼낼 수 없습니다.
+- **참조와 목록**: 항목은 색인하지 않고 `PLAN-NNNN`으로 참조합니다. 문서에 적은 번호의 항목이 없으면 실패합니다. `python3 ci/check_plans.py --list`가 폴더별 항목과 다음에 쓸 번호를 출력합니다.
+
+폴더별 조건과 양식은 생성물의 [future](template/docs/plans/future/README.md), [active](template/docs/plans/active/README.md), [completed](template/docs/plans/completed/README.md)에, 검사 기준은 [계획 검사](template/ci/README.md#계획-검사)에 있습니다.
 
 ### 서술과 동작이 맞는지 독립 리뷰어가 판정합니다
 
@@ -190,12 +207,13 @@ ADR(아키텍처 결정 기록)은 `docs/decisions/NNNN-이름.md`에 한 건씩
 | 1 | `check_repository_hygiene.py` | `.gitignore`에 걸리는 파일을 추적하고 있지 않은지 확인합니다. `--target`과 `--workspace`를 주어 따로 실행하면 기준 브랜치 포함 여부와 미추적 파일도 실패로 처리합니다. |
 | 2 | `check_omp.py` | 모델 역할과 역할 파일의 형식 |
 | 3 | `check_documentation.py` | 문서 구조, 색인, 링크 |
-| 4 | `check_comments.py` | 주석 원칙 |
-| 5 | `check_file_size.py` | 코드 파일의 줄 수 상한 |
-| 6 | `check_doc_impact.py` | 변경별 담당 문서 갱신과 ADR 이력 |
-| 7 | `check_ci_layout.py` | CI 파일 배치와 워크플로의 필수 조건 |
-| 8 | `ci/tests/` | 검사기 자체의 회귀 테스트 |
-| 9 | 스타터 검사 | Python은 컴파일과 단위 테스트, Rust는 rustfmt, Clippy, 테스트 |
+| 4 | `check_plans.py` | 계획 항목의 배치, 폴더별 조건, 번호와 이동 이력 |
+| 5 | `check_comments.py` | 주석 원칙 |
+| 6 | `check_file_size.py` | 코드 파일의 줄 수 상한 |
+| 7 | `check_doc_impact.py` | 변경별 담당 문서 갱신과 ADR 이력 |
+| 8 | `check_ci_layout.py` | CI 파일 배치와 워크플로의 필수 조건 |
+| 9 | `ci/tests/` | 검사기 자체의 회귀 테스트 |
+| 10 | 스타터 검사 | Python은 컴파일과 단위 테스트, Rust는 rustfmt, Clippy, 테스트 |
 
 - `check_adr.py`와 `check_markdown_links.py`는 각각 문서 영향 검사와 문서 검사가 불러 씁니다.
 - 검사기는 Python 3.11의 표준 라이브러리만 사용해 설치 단계가 없습니다. 문서 검사는 Git이나 OMP 인증 없이도 실행됩니다.
@@ -244,6 +262,7 @@ ADR(아키텍처 결정 기록)은 `docs/decisions/NNNN-이름.md`에 한 건씩
 - **의미상 중복**: 같은 지시를 다른 문장으로 쓴 중복은 잡지 못합니다.
 - **주석 판별**: 문법 표는 근사입니다. 표에 없는 언어는 등록해야 하고, docstring 금지는 Python에서만 검사합니다.
 - **ADR 승인**: 승인이 실제로 있었는지는 사람이 확인합니다.
+- **계획의 실제 상태**: 계획 검사는 적힌 승인, 완료 조건, 판정이 폴더와 맞는지만 봅니다. 일이 끝났는데 조건을 체크하지 않은 경우, 승인 줄이 실제 승인인지, 한 항목에 여러 일을 묶었는지는 사람이 확인합니다.
 - **fork에서 온 PR**: 저장소 설정에 따라 워크플로가 실행되지 않을 수 있고, 이 경로는 템플릿에서 실행해 확인하지 않았습니다. [설정 방법](template/ci/README.md#fork에서-온-pr)을 참고하세요.
 
 이 항목들은 생성물의 [리뷰 기준](template/docs/engineering/REVIEW.md)에 따라 사람이 확인합니다.

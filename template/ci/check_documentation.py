@@ -18,18 +18,15 @@ SHAPE = {
 }
 RULES = Path(".omp/RULES.md")
 INDEX = Path("docs/README.md")
-RECORD_INDEXES = (
-    Path("docs/decisions/README.md"),
-    Path("docs/plans/active/README.md"),
-    Path("docs/plans/completed/README.md"),
-)
+RECORD_INDEX = Path("docs/decisions/README.md")
+PLANS = Path("docs/plans")
 INDEX_ROW = re.compile(r"^\|\s*\[[^\]]+\]\(([^\s()]+)\)\s*\|\s*[^\s|][^|]*\|\s*$")
 INLINE_CODE = re.compile(r"(`+).*?\1")
 
 
 def _inventory(root: Path, policy: dict, errors: list[str]) -> set[Path]:
     documents = set()
-    required = {RULES, INDEX, *RECORD_INDEXES, *map(Path, policy["required"])}
+    required = {RULES, INDEX, RECORD_INDEX, *map(Path, policy["required"])}
     roots = [(glob.count("/") + 1, path_pattern(glob)) for glob in policy["guide_roots"]]
     for directory, files in md.project_directories(root):
         relative = directory.relative_to(root)
@@ -94,14 +91,17 @@ def _check_context(guides: dict[Path, str], policy: dict, errors: list[str]) -> 
     return peak
 
 
+def _plan_record(path: Path) -> bool:
+    return path.is_relative_to(PLANS) and path.parts[3:] != ("README.md",)
+
+
 def _owner(path: Path) -> Path | None:
     if path == Path("ARCHITECTURE.md"):
         return INDEX
-    if path == INDEX or path.name == "AGENTS.md" or not path.is_relative_to("docs"):
+    if path == INDEX or path.name == "AGENTS.md" or not path.is_relative_to("docs") or _plan_record(path):
         return None
-    for index in RECORD_INDEXES:
-        if path != index and path.is_relative_to(index.parent):
-            return index
+    if path != RECORD_INDEX and path.is_relative_to(RECORD_INDEX.parent):
+        return RECORD_INDEX
     return INDEX
 
 
@@ -150,7 +150,7 @@ def check_documentation(root: Path, policy: dict | None = None) -> dict[str, int
             guides[path] = body
         elif not body.strip():
             errors.append(f"{path}: 빈 문서입니다")
-        if path == INDEX or path in RECORD_INDEXES:
+        if path in (INDEX, RECORD_INDEX):
             _index_rows(root, path, body, indexed, errors)
         links[path] = set()
         for target in md.local_links(root, root / path, body, errors):
@@ -168,7 +168,7 @@ def check_documentation(root: Path, policy: dict | None = None) -> dict[str, int
                 reachable.add(linked)
                 pending.append(linked)
     for path in sorted(documents):
-        if path not in reachable and path.parent != Path(".omp/agents"):
+        if path not in reachable and path.parent != Path(".omp/agents") and not _plan_record(path):
             errors.append(f"진입점에서 도달할 수 없는 문서: {path}")
         owner = _owner(path)
         if owner and path not in indexed:

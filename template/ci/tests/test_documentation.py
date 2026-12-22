@@ -81,16 +81,28 @@ class DocumentationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "색인 대상 문서가 없습니다: docs/empty/README.md"):
             check_documentation(self.root)
 
-    def test_archive_rows_belong_only_to_local_index_and_cannot_go_stale(self):
-        self.write("docs/plans/completed/job.md", "Past experiment.\n")
-        local = "docs/plans/completed/README.md"
-        self.append(local, "| [Job](job.md) | Result |\n")
+    def test_decision_rows_belong_only_to_local_index_and_cannot_go_stale(self):
+        self.write("docs/decisions/0001-job.md", "Past choice.\n")
+        local = "docs/decisions/README.md"
+        self.append(local, "| [Job](0001-job.md) | Result |\n")
         self.assertEqual(check_documentation(self.root)["indexed"], 8)
-        self.append("docs/README.md", "| [Job](plans/completed/job.md) | Old job |\n")
+        self.append("docs/README.md", "| [Job](decisions/0001-job.md) | Old job |\n")
         with self.assertRaisesRegex(ValueError, "색인 위치 오류"):
             check_documentation(self.root)
-        (self.root / "docs/plans/completed/job.md").unlink()
-        with self.assertRaisesRegex(ValueError, "job.md.*대상이 없습니다"):
+        (self.root / "docs/decisions/0001-job.md").unlink()
+        with self.assertRaisesRegex(ValueError, "0001-job.md.*대상이 없습니다"):
+            check_documentation(self.root)
+
+    def test_plan_records_need_no_index_row_or_incoming_link_but_check_their_links(self):
+        record = "docs/plans/active/0001-job.md"
+        self.write(record, "[Guide](../../README.md)\n")
+        self.write("docs/plans/TODO.md", "Stray list.\n")
+        self.assertEqual(check_documentation(self.root)["indexed"], 7)
+        self.append("docs/README.md", "| [Job](plans/active/0001-job.md) | Result |\n")
+        with self.assertRaisesRegex(ValueError, "색인 위치 오류: docs/plans/active/0001-job.md"):
+            check_documentation(self.root)
+        self.write(record, "[Guide](../../missing.md)\n")
+        with self.assertRaisesRegex(ValueError, "0001-job.md: '../../missing.md' - 대상이 없습니다"):
             check_documentation(self.root)
 
     def test_required_guides_cannot_disappear_or_be_heading_only(self):

@@ -17,6 +17,7 @@ def main() -> int:
         ([sys.executable, str(root / "ci/check_repository_hygiene.py"), "--root", str(root)], root, None),
         ([sys.executable, str(root / "ci/check_omp.py"), "--root", str(root)], root, None),
         ([sys.executable, str(root / "ci/check_documentation.py"), "--root", str(root)], root, None),
+        ([sys.executable, str(root / "ci/check_plans.py"), *sys.argv[1:]], root, None),
         ([sys.executable, str(root / "ci/check_comments.py"), "--root", str(root)], root, None),
         ([sys.executable, str(root / "ci/check_file_size.py"), "--root", str(root)], root, None),
         ([sys.executable, str(root / "ci/check_doc_impact.py"), *sys.argv[1:]], root, None),

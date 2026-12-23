@@ -140,17 +140,32 @@ class PlanChangesTest(PlanFixture):
                 self.assertEqual((report.errors, report.decisions), ([], [(path, 3, note)]))
 
     def test_new_decisions_are_reported_at_the_line_that_records_them(self):
-        path = self.place("active", ACTIVE)
+        pending = work(approval=SIGNED)
+        path = self.place("active", pending)
         approved = [(path, 4, f"사용자 승인으로 기록됨: {SIGNED}")]
         self.assertEqual(scan(self.root, {PLANS / "future" / ITEM: FUTURE}).decisions, approved)
         self.assertEqual(scan(self.root, {}).decisions, approved)
-        self.assertEqual(scan(self.root, {path: ACTIVE}).decisions, [])
+        self.assertEqual(scan(self.root, {path: pending}).decisions, [])
         self.assertEqual(scan(self.root).decisions, [])
         (self.root / path).unlink()
         path = self.place("completed", ANSWERED)
         answered = [(path, 3, f"사용자 답변으로 기록됨: {SIGNED}")]
         self.assertEqual(scan(self.root, {PLANS / "future" / ITEM: question()}).decisions, answered)
         self.assertEqual(scan(self.root, {path: ANSWERED}).decisions, [])
+
+    def test_report_names_covering_items_and_conditions_checked_in_this_change(self):
+        path = self.place("active", ACTIVE)
+        base = {path: work(approval=SIGNED, checks=(False, False))}
+        code, other = Path("src/store/db.py"), Path("src/api/app.py")
+        report = scan(self.root, base, {code, other, Path("docs/guide.md")})
+        self.assertEqual(report.planned, {code, other})
+        self.assertEqual(report.covering, {path: {code}})
+        self.assertEqual(report.claims, {path: ("조건 1",)})
+        unsupported = (path, 0, "변경 범위 안의 파일을 바꾸지 않고 충족한 것으로 표시한 조건: 조건 1")
+        self.assertNotIn(unsupported, report.decisions)
+        self.assertIn(unsupported, scan(self.root, base, {other}).decisions)
+        self.assertEqual(scan(self.root, {path: ACTIVE}, {other}).claims, {})
+        self.assertEqual(scan(self.root, changed={code}).claims, {})
 
     def test_announced_decisions_stay_inert_in_terminals_and_actions(self):
         decisions = [

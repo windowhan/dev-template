@@ -20,6 +20,13 @@ IMPACT = {"manifests": [], "scopes": [
     {"paths": ["ci/**"], "scope": "ci", "owner": "ci/README.md"},
     {"paths": ["**"], "scope": "product", "owner": "docs/product/REQUIREMENTS.md"},
 ]}
+UNPLANNED = {"coverage": []}
+PLANNED = {"coverage": [{"paths": ["**/*.md"], "plan": False}, {"paths": ["**"], "plan": True}]}
+ITEM = "docs/plans/active/0001-answer.md"
+WORK = (
+    "# PLAN-0001 응답 값\n\n- 승인: 2026-01-02 개발팀\n\n## 목표\n\nanswer()가 정수 3을 반환하게 한다.\n\n"
+    "## 완료 조건\n\n- [ ] answer()가 3을 반환한다\n- [ ] 호출 기록을 남긴다\n\n## 변경 범위\n\n- `app.py`\n"
+)
 ROLE = "---\r\nname: doc-reviewer\r\ndescription: 판정\r\ntools: read\r\n---\r\n\r\n기준 시점의 리뷰 기준.\r\n"
 CONFIG = "modelRoles:\n  reviewer: baseline/model\n"
 FAKE_OMP = """#!{python}
@@ -90,7 +97,9 @@ class ReviewDocsTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", message)
 
-    def review(self, reviews=(), *exempt, base="baseline", exit_code=0, stdout=None, stderr="", **limits):
+    def review(
+        self, reviews=(), *exempt, base="baseline", exit_code=0, stdout=None, stderr="", plans=UNPLANNED, **limits,
+    ):
         call = self.state / "call.json"
         call.unlink(missing_ok=True)
         body = json.dumps({"reviews": list(reviews)}) if stdout is None else stdout
@@ -100,7 +109,7 @@ class ReviewDocsTest(unittest.TestCase):
         output = StringIO()
         with redirect_stdout(output):
             status = review_docs.review(
-                self.root, ChangeSet(self.root, base), list(exempt), POLICY | limits, IMPACT,
+                self.root, ChangeSet(self.root, base), list(exempt), POLICY | limits, IMPACT, plans,
             )
         received = json.loads(call.read_text(encoding="utf-8")) if call.exists() else None
         return status, output.getvalue(), received
@@ -147,6 +156,48 @@ class ReviewDocsTest(unittest.TestCase):
         status, output, _ = self.review([decision])
         self.assertEqual(status, 1)
         self.assertIn("차단: [adr]", output)
+
+    def test_plan_scope_judges_changes_against_the_items_that_cover_them(self):
+        self.write("app.py", "def answer():\n    return 2\n")
+        self.write(ITEM, WORK)
+        self.commit("approved plan")
+        self.git("tag", "planned")
+        self.write("app.py", "def answer():\n    return 3\n")
+        self.write(ITEM, WORK.replace("- [ ] answer()가 3을", "- [x] answer()가 3을"))
+        self.write("tool.py", "print('extra')\n")
+        ok = finding("consistent")
+        opposed = finding(scope="plan", claim_source=ITEM, claim="answer()가 정수 3을 반환하게 한다")
+        status, output, call = self.review([ok, opposed], base="planned", plans=PLANNED)
+        self.assertEqual(status, 1)
+        self.assertIn("차단: [plan] 모순", output)
+        for expected in (
+            'scope: "plan"', '변경 경로: ["app.py", "tool.py"]', f"담당 문서의 현재 내용: {ITEM}\n# PLAN-0001 응답 값",
+            '이번 변경에서 충족했다고 표시한 완료 조건: ["answer()가 3을 반환한다"]',
+        ):
+            self.assertIn(expected, call["system"])
+        self.assertEqual(call["system"].count("충족했다고 표시한 완료 조건"), 1)
+
+        extra = {"claim_source": "", "claim": "", "code_path": "tool.py", "code_quote": "print('extra')"}
+        status, output, _ = self.review([ok, finding("missing", scope="plan", **extra)], base="planned", plans=PLANNED)
+        self.assertEqual(status, 0)
+        self.assertIn("경고: [plan] 누락 의심", output)
+        outside = finding(scope="plan", claim_source="docs/product/REQUIREMENTS.md")
+        status, output, _ = self.review([ok, outside], base="planned", plans=PLANNED)
+        self.assertEqual(status, 0)
+        self.assertRegex(output, r"경고: \[plan\].*인용 출처")
+
+        self.commit("tool\n\nDocs-Exempt: plan=실험용 도구")
+        excused = finding(scope="plan", **extra | {"claim_source": "Docs-Exempt", "claim": "실험용 도구"})
+        status, _, call = self.review([ok, excused], base="planned", plans=PLANNED)
+        self.assertEqual(status, 1)
+        self.assertIn('면제 사유: ["실험용 도구"]', call["system"])
+        self.write("tool.py", "print('more')\n")
+        self.commit("typo\n\nDocs-Exempt: plan=TODO")
+        status, output, call = self.review([ok], base="planned", plans=PLANNED)
+        self.assertEqual(status, 0)
+        self.assertIn("경고: [plan] 리뷰어가 판정하지 않음", output)
+        self.write("docs/notes.md", "문서만 변경.\n")
+        self.assertEqual(self.review([ok], base="HEAD", plans=PLANNED)[::2], (0, None))
 
     def test_evidence_comes_only_from_the_changed_file_itself(self):
         (self.root / "app.py").write_bytes("# 한글\n".encode("cp949") + b"def answer():\n    return 3\n")

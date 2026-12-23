@@ -40,6 +40,9 @@ class Report:
     errors: list[str] = field(default_factory=list)
     decisions: list[tuple[Path, int, str]] = field(default_factory=list)
     waived: set[Path] = field(default_factory=set)
+    planned: set[Path] = field(default_factory=set)
+    covering: dict[Path, set[Path]] = field(default_factory=dict)
+    claims: dict[Path, tuple[str, ...]] = field(default_factory=dict)
 
 
 def _question_problems(plan: Plan) -> list[str]:
@@ -151,6 +154,11 @@ def _decision(old: Plan | None, new: Plan, text: str, report: Report) -> None:
     ]
 
 
+def _claims(old: Plan | None, new: Plan) -> tuple[str, ...]:
+    earlier = {text for text, checked in old.conditions if checked} if old else set()
+    return tuple(text for text, checked in new.conditions if checked and text not in earlier)
+
+
 def _authorizes(plan: Plan, old: Plan | None) -> bool:
     if plan.stamp is None:
         return False
@@ -162,14 +170,19 @@ def _coverage(
     exempt: Callable[[Path], str | None], policy: dict, report: Report,
 ) -> None:
     rules = [([path_pattern(glob) for glob in rule["paths"]], rule["plan"]) for rule in policy["coverage"]]
-    scopes = [
-        path_pattern(glob) for number, plan in plans.items()
-        if _authorizes(plan, before.get(number)) for glob in plan.scope
-    ]
+    scopes = {
+        plan.path: [path_pattern(glob) for glob in plan.scope]
+        for number, plan in plans.items() if _authorizes(plan, before.get(number))
+    }
     for path in sorted(changed):
         name = path.as_posix()
-        needed = next((needed for patterns, needed in rules if any(p.fullmatch(name) for p in patterns)), False)
-        if not needed or any(pattern.fullmatch(name) for pattern in scopes):
+        if not next((needed for patterns, needed in rules if any(p.fullmatch(name) for p in patterns)), False):
+            continue
+        report.planned.add(path)
+        items = [item for item, patterns in scopes.items() if any(p.fullmatch(name) for p in patterns)]
+        for item in items:
+            report.covering.setdefault(item, set()).add(path)
+        if items:
             continue
         reason = exempt(path)
         if reason:
@@ -227,7 +240,13 @@ def scan(
     if previous is not None:
         for number, plan in plans.items():
             _decision(before.get(number), plan, texts[number], report)
+            if claims := _claims(before.get(number), plan):
+                report.claims[plan.path] = claims
     _coverage(plans, before, changed, exempt, policy, report)
+    report.decisions += [
+        (item, 0, "변경 범위 안의 파일을 바꾸지 않고 충족한 것으로 표시한 조건: " + "; ".join(claims))
+        for item, claims in report.claims.items() if item not in report.covering
+    ]
 
     for document in md.markdown_files(root):
         prose = "\n".join(md.prose_lines(document.read_text(encoding="utf-8")))

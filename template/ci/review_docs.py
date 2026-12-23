@@ -12,14 +12,18 @@ from tempfile import TemporaryDirectory
 if __package__:
     from .change_set import ChangeSet
     from .check_doc_impact import (
-        DECISIONS, cli_parser, compared_changes, exemption_source, exemptions, impact_scopes,
+        DECISIONS, PLAN_SCOPE, cli_parser, compared_changes, exemption_source, exemptions, impact_scopes,
     )
+    from .check_plans import scan
+    from .plan_items import PLANS
     from .policy import load_policy
 else:
     from change_set import ChangeSet
     from check_doc_impact import (
-        DECISIONS, cli_parser, compared_changes, exemption_source, exemptions, impact_scopes,
+        DECISIONS, PLAN_SCOPE, cli_parser, compared_changes, exemption_source, exemptions, impact_scopes,
     )
+    from check_plans import scan
+    from plan_items import PLANS
     from policy import load_policy
 
 
@@ -63,6 +67,7 @@ class Unit:
     paths: frozenset[Path]
     documents: tuple[Path, ...]
     exemptions: tuple[str, ...]
+    claims: tuple[str, ...] = ()
 
 
 def _regular(root: Path, path: Path) -> bool:
@@ -74,8 +79,20 @@ def _current(root: Path, path: Path) -> str | None:
     return (root / path).read_bytes().decode("utf-8", "replace") if _regular(root, path) else None
 
 
-def review_units(root: Path, changes: ChangeSet, exempt: list[str], impact: dict | None = None) -> list[Unit]:
+def review_units(
+    root: Path, changes: ChangeSet, exempt: list[str], impact: dict | None = None, plans: dict | None = None,
+) -> list[Unit]:
     lookup = exemption_source(changes, exemptions(exempt))
+
+    def reason(path: Path, scope: str) -> str | None:
+        try:
+            return lookup(path).get(scope)
+        except ValueError:
+            return None
+
+    def reasons(paths, scope: str) -> tuple[str, ...]:
+        return tuple(sorted({found for path in paths if (found := reason(path, scope))}))
+
     units = []
     for (scope, doc), paths in sorted(impact_scopes(root, changes, impact)[0].items()):
         candidates = [doc]
@@ -83,16 +100,16 @@ def review_units(root: Path, changes: ChangeSet, exempt: list[str], impact: dict
             candidates = sorted(
                 path for path in changes.paths if path.is_relative_to(DECISIONS) and path.name != "README.md"
             )
-        reasons = set()
-        for path in paths:
-            try:
-                reason = lookup(path).get(scope)
-            except ValueError:
-                continue
-            if reason:
-                reasons.add(reason)
         documents = tuple(path for path in candidates if _regular(root, path))
-        units.append(Unit(scope, frozenset(paths), documents, tuple(sorted(reasons))))
+        units.append(Unit(scope, frozenset(paths), documents, reasons(paths, scope)))
+    previous = changes.base_documents(PLANS) if changes.base else None
+    report = scan(root, previous, changes.paths, lambda path: reason(path, PLAN_SCOPE), plans)
+    if report.planned:
+        items = sorted(item for item in report.covering if _regular(root, item))
+        claims = tuple(claim for item in items for claim in report.claims.get(item, ()))
+        units.append(Unit(
+            PLAN_SCOPE, frozenset(report.planned), tuple(items), reasons(report.planned, PLAN_SCOPE), claims,
+        ))
     return units
 
 
@@ -114,15 +131,15 @@ def _material(root: Path, changes: ChangeSet, unit: Unit, budget: int) -> str:
             budget -= len(text)
         else:
             omitted.append(path)
-    return "\n\n".join([
-        "\n".join([
-            "scope: " + json.dumps(unit.scope, ensure_ascii=False),
-            "변경 경로: " + _listing(unit.paths),
-            "면제 사유: " + json.dumps(unit.exemptions, ensure_ascii=False),
-            "분량 한도 등으로 내용을 생략한 파일: " + _listing(omitted),
-        ]),
-        *sections,
-    ])
+    header = [
+        "scope: " + json.dumps(unit.scope, ensure_ascii=False),
+        "변경 경로: " + _listing(unit.paths),
+        "면제 사유: " + json.dumps(unit.exemptions, ensure_ascii=False),
+        "분량 한도 등으로 내용을 생략한 파일: " + _listing(omitted),
+    ]
+    if unit.scope == PLAN_SCOPE:
+        header.append("이번 변경에서 충족했다고 표시한 완료 조건: " + json.dumps(unit.claims, ensure_ascii=False))
+    return "\n\n".join(["\n".join(header), *sections])
 
 
 def build_system_prompt(
@@ -269,6 +286,7 @@ def _incomplete(reason: object) -> int:
 
 def review(
     root: Path, changes: ChangeSet, exempt: list[str], policy: dict | None = None, impact: dict | None = None,
+    plans: dict | None = None,
 ) -> int:
     root = root.resolve()
     try:
@@ -276,7 +294,7 @@ def review(
             policy = load_policy("review", SHAPE)
         if len(changes.paths) > policy["max_paths"]:
             return _incomplete(f"변경 파일 {len(changes.paths)}개가 한도 {policy['max_paths']}개를 넘습니다")
-        units = review_units(root, changes, exempt, impact)
+        units = review_units(root, changes, exempt, impact, plans)
         if not units:
             print("문서 의미 리뷰: 검토할 변경 범위 없음")
             return 0

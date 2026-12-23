@@ -27,6 +27,7 @@ class CreateProjectTest(unittest.TestCase):
             "docs/plans/active/README.md",
             "docs/plans/completed/README.md",
             "ci/check_plans.py",
+            "ci/plan_items.py",
             ".omp/config.yml",
             ".omp/RULES.md",
             "docs/engineering/RESEARCH.md",

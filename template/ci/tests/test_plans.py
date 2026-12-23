@@ -5,19 +5,18 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from ci.check_plans import PLANS, board, check_plans
+from ci.check_plans import board, check_plans
+from ci.plan_items import PLANS
 
 
-APPROVED = "2026-01-02 개발팀"
+SIGNED = "2026-01-02 개발팀"
 REASON = "조회 테스트가 통과했다."
+REPLY = "A. 한 번만 다시 보낸다."
 
 
-def item(number="0001", *, approval="", verdict="", checks=(False,)):
+def work(number="0001", *, approval="", verdict="", checks=(False,), after=""):
     lines = [f"# PLAN-{number} 저장소 선택", "", "- 관련: REQ-001"]
-    if approval:
-        lines.append(f"- 승인: {approval}")
-    if verdict:
-        lines.append(f"- 판정: {verdict}")
+    lines += [f"- {key}: {value}" for key, value in (("승인", approval), ("판정", verdict), ("선행", after)) if value]
     lines += ["", "## 목표", "", "오프라인 조회에 쓸 저장소를 고른다.", "", "## 완료 조건", ""]
     lines += [f"- [{'x' if done else ' '}] 조건 {index}" for index, done in enumerate(checks, 1)]
     if verdict:
@@ -25,10 +24,23 @@ def item(number="0001", *, approval="", verdict="", checks=(False,)):
     return "\n".join(lines) + "\n"
 
 
-FUTURE = item()
-ACTIVE = item(approval=APPROVED, checks=(True, False))
-DONE = item(approval=APPROVED, verdict="완료 2026-01-09", checks=(True, True))
-STOPPED = item(verdict="중단 2026-01-09")
+def question(number="0001", *, answer="", verdict="", reply=REPLY, after=""):
+    lines = [f"# PLAN-{number} 재시도 횟수", ""]
+    lines += [f"- {key}: {value}" for key, value in (("답변", answer), ("판정", verdict), ("선행", after)) if value]
+    lines += ["", "## 질문", "", "실패한 호출을 몇 번 다시 보내는가?", "", "## 선택지", ""]
+    lines += ["- A. 한 번: 비용이 적다. (권장)", "- B. 세 번: 성공률이 높다."]
+    if answer and reply:
+        lines += ["", "## 답", "", reply]
+    if verdict:
+        lines += ["", "## 최종 판정", "", REASON]
+    return "\n".join(lines) + "\n"
+
+
+FUTURE = work()
+ACTIVE = work(approval=SIGNED, checks=(True, False))
+DONE = work(approval=SIGNED, verdict="완료 2026-01-09", checks=(True, True))
+STOPPED = work(verdict="중단 2026-01-09")
+ANSWERED = question(answer=SIGNED)
 
 
 class PlansTest(unittest.TestCase):
@@ -51,26 +63,7 @@ class PlansTest(unittest.TestCase):
         self.write(str(path), body)
         return path
 
-    def test_each_folder_accepts_only_items_that_meet_its_conditions(self):
-        cases = (
-            ("future", FUTURE, None),
-            ("future", item(checks=()), None),
-            ("future", item(approval=APPROVED), "승인을 적은 항목은 active/로"),
-            ("future", STOPPED, "판정을 적은 항목은 completed/로"),
-            ("active", ACTIVE, None),
-            ("active", FUTURE, "active/에는 '- 승인"),
-            ("active", item(approval=APPROVED, checks=()), "조건'을 하나 이상"),
-            ("active", item(approval=APPROVED, checks=(True, True)), "모두 충족했습니다"),
-            ("active", DONE, "판정을 적은 항목은 completed/로"),
-            ("completed", DONE, None),
-            ("completed", STOPPED, None),
-            ("completed", item(approval=APPROVED, verdict="중단 2026-01-09", checks=(True, False)), None),
-            ("completed", ACTIVE, "completed/에는 '- 판정"),
-            ("completed", item(approval=APPROVED, verdict="완료 2026-01-09", checks=(True, False)), "모두 체크"),
-            ("completed", item(approval=APPROVED, verdict="완료 2026-01-09", checks=()), "모두 체크"),
-            ("completed", item(verdict="완료 2026-01-09", checks=(True,)), "승인 줄이 필요"),
-            ("completed", DONE.replace(REASON, ""), "'## 최종 판정'에"),
-        )
+    def assert_placements(self, cases) -> None:
         for stage, body, expected in cases:
             with self.subTest(stage=stage, expected=expected):
                 path = self.place(stage, body)
@@ -81,6 +74,43 @@ class PlansTest(unittest.TestCase):
                         check_plans(self.root)
                 (self.root / path).unlink()
 
+    def test_each_folder_accepts_only_work_that_meets_its_conditions(self):
+        self.assert_placements((
+            ("future", FUTURE, None),
+            ("future", work(checks=()), None),
+            ("future", work(approval=SIGNED), "승인을 적은 항목은 active/로"),
+            ("future", STOPPED, "판정을 적은 항목은 completed/로"),
+            ("active", ACTIVE, None),
+            ("active", FUTURE, "active/에는 '- 승인"),
+            ("active", work(approval=SIGNED, checks=()), "조건'을 하나 이상"),
+            ("active", work(approval=SIGNED, checks=(True, True)), "모두 충족했습니다"),
+            ("active", DONE, "판정을 적은 항목은 completed/로"),
+            ("completed", DONE, None),
+            ("completed", STOPPED, None),
+            ("completed", work(approval=SIGNED, verdict="중단 2026-01-09", checks=(True, False)), None),
+            ("completed", ACTIVE, "completed/에는 '- 판정"),
+            ("completed", work(approval=SIGNED, verdict="완료 2026-01-09", checks=(True, False)), "모두 체크"),
+            ("completed", work(approval=SIGNED, verdict="완료 2026-01-09", checks=()), "모두 체크"),
+            ("completed", work(verdict="완료 2026-01-09", checks=(True,)), "승인 줄이 필요"),
+            ("completed", DONE.replace(REASON, ""), "'## 최종 판정'에"),
+        ))
+
+    def test_question_waits_in_future_and_ends_in_completed_with_an_answer(self):
+        self.assert_placements((
+            ("future", question(), None),
+            ("future", ANSWERED, "답을 적은 질문은 completed/로"),
+            ("future", question(verdict="중단 2026-01-09"), "판정을 적은 항목은 completed/로"),
+            ("active", question(), "질문 항목은 active/에 두지 않습니다"),
+            ("active", ANSWERED, "질문 항목은 active/에 두지 않습니다"),
+            ("completed", ANSWERED, None),
+            ("completed", question(verdict="중단 2026-01-09"), None),
+            ("completed", question(), "completed/의 질문에는 '- 답변"),
+            ("completed", question(answer=SIGNED, reply=""), "'## 답'에 받은 답"),
+            ("completed", question(answer=SIGNED, verdict="중단 2026-01-09"), "답변 줄과 판정 줄을 함께"),
+            ("completed", question(verdict="완료 2026-01-09"), "질문 항목의 판정은 중단만"),
+            ("completed", question(verdict="중단 2026-01-09").replace(REASON, ""), "'## 최종 판정'에"),
+        ))
+
     def test_item_is_one_titled_document_whose_state_is_only_its_folder(self):
         title = "# PLAN-0001 저장소 선택"
         cases = (
@@ -90,14 +120,16 @@ class PlansTest(unittest.TestCase):
             ("## 완료 조건", "# PLAN-0002 다른 일\n\n## 완료 조건", "항목 하나만"),
             ("- 관련: REQ-001", "- 상태: 진행 중", "상태는 폴더가"),
             ("## 완료 조건", "## 완료 조건\n\n- 상태: 승인 대기", "상태는 폴더가"),
-            (f"- 승인: {APPROVED}", f"- 승인: {APPROVED}\n- 승인: {APPROVED}", "'- 승인:' 줄은 제목 아래에 한 번만"),
+            (f"- 승인: {SIGNED}", f"- 승인: {SIGNED}\n- 승인: {SIGNED}", "'- 승인:' 줄은 제목 아래에 한 번만"),
             ("## 완료 조건", "## 완료 조건\n\n- 판정: 완료 2026-01-09", "'- 판정:' 줄은 제목 아래에 한 번만"),
-            (APPROVED, "2026-01-02", "승인은"),
-            (APPROVED, "2026-02-30 개발팀", "승인은"),
-            (APPROVED, "개발팀 2026-01-02", "승인은"),
+            (SIGNED, "2026-01-02", "승인은"),
+            (SIGNED, "2026-02-30 개발팀", "승인은"),
+            (SIGNED, "개발팀 2026-01-02", "승인은"),
             ("오프라인 조회에 쓸 저장소를 고른다.", "", "'## 목표'에"),
             ("## 목표", "## 배경", "'## 목표'에"),
             ("## 완료 조건", "## 목표\n\n다른 목표.\n\n## 완료 조건", "'## 목표' 절이 중복"),
+            ("## 완료 조건", "## 질문\n\n무엇을 고르는가?\n\n## 완료 조건", "'## 질문'과 '## 목표'를 함께"),
+            ("- 관련: REQ-001", f"- 답변: {SIGNED}", "작업 항목에는 '- 답변:' 줄을 쓰지 않습니다"),
         )
         for original, changed, expected in cases:
             with self.subTest(changed=changed):
@@ -109,6 +141,18 @@ class PlansTest(unittest.TestCase):
             with self.subTest(changed=changed):
                 path = self.place("completed", DONE.replace("완료 2026-01-09", changed))
                 with self.assertRaisesRegex(ValueError, f"{path}: 판정은"):
+                    check_plans(self.root)
+        cases = (
+            ("실패한 호출을 몇 번 다시 보내는가?", "", "'## 질문'에 사용자에게 물을 내용"),
+            ("- A. 한 번: 비용이 적다. (권장)\n- B. 세 번: 성공률이 높다.", "", "'## 선택지'에"),
+            ("## 선택지", "## 대안", "'## 선택지'에"),
+            (f"- 답변: {SIGNED}", f"- 답변: {SIGNED}\n- 승인: {SIGNED}", "질문 항목에는 '- 승인:' 줄을 쓰지 않습니다"),
+            (SIGNED, "개발팀", "답변은 '- 답변: YYYY-MM-DD 답변자'"),
+        )
+        for original, changed, expected in cases:
+            with self.subTest(changed=changed):
+                path = self.place("completed", ANSWERED.replace(original, changed))
+                with self.assertRaisesRegex(ValueError, f"{path}: .*{expected}"):
                     check_plans(self.root)
         (self.root / path).unlink()
         example = "\n## 메모\n\n```markdown\n# PLAN-0009 예시\n- 상태: 진행 중\n- 판정: 완료 2026-01-09\n```\n"
@@ -124,7 +168,7 @@ class PlansTest(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 path = PLANS / name
-                self.write(str(path), item("0002", approval=APPROVED))
+                self.write(str(path), work("0002", approval=SIGNED))
                 with self.assertRaisesRegex(ValueError, f"{path}: docs/plans/에는"):
                     check_plans(self.root)
                 (self.root / path).unlink()
@@ -140,6 +184,7 @@ class PlansTest(unittest.TestCase):
             (active, "future", FUTURE, "0001-storage.md"),
             (active, "completed", DONE, "0001-storage.md"),
             (future, "completed", STOPPED, "0001-storage.md"),
+            (future, "completed", ANSWERED, "0001-storage.md"),
             (completed, "completed", DONE, "0001-storage.md"),
             (future, "future", FUTURE, "0001-store-choice.md"),
         )
@@ -157,9 +202,45 @@ class PlansTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, f"{active}: completed/에 있던 항목은 꺼낼 수 없습니다"):
             check_plans(self.root, {completed})
         (self.root / active).unlink()
-        self.place("active", item("0002", approval=APPROVED), "0002-storage-scaffold.md")
+        self.place("active", work("0002", approval=SIGNED), "0002-storage-scaffold.md")
         with self.assertRaisesRegex(ValueError, f"{future}: PLAN-0001 항목이 사라졌습니다"):
             check_plans(self.root, {future})
+
+    def test_item_cannot_proceed_while_a_predecessor_is_unfinished(self):
+        asked = self.place("future", question("0002"), "0002-retries.md")
+        after = "PLAN-0002"
+        cases = (
+            ("future", work(after=after), False),
+            ("active", work(approval=SIGNED, after=after), True),
+            ("completed", work(approval=SIGNED, verdict="완료 2026-01-09", checks=(True,), after=after), True),
+            ("completed", work(verdict="중단 2026-01-09", after=after), False),
+            ("completed", question(answer=SIGNED, after=after), True),
+        )
+        for stage, body, blocked in cases:
+            with self.subTest(stage=stage, blocked=blocked):
+                path = self.place(stage, body)
+                if blocked:
+                    with self.assertRaisesRegex(ValueError, f"{path}: 선행 PLAN-0002 항목이 아직 future/에"):
+                        check_plans(self.root)
+                else:
+                    self.assertEqual(len(check_plans(self.root)), 2)
+                (self.root / path).unlink()
+        (self.root / asked).unlink()
+        self.place("completed", question("0002", answer=SIGNED), "0002-retries.md")
+        for stage, body, _ in cases:
+            with self.subTest(stage=stage, answered=True):
+                path = self.place(stage, body)
+                self.assertEqual(len(check_plans(self.root)), 2)
+                (self.root / path).unlink()
+
+        path = self.place("future", work(after="PLAN-0002, PLAN-0003"))
+        with self.assertRaisesRegex(ValueError, f"{path}: PLAN-0003 항목이 없습니다"):
+            check_plans(self.root)
+        for value in ("PLAN-2", "0002", "PLAN-0002 PLAN-0003", "PLAN-0002,PLAN-0003", "PLAN-0002 이후"):
+            with self.subTest(value=value):
+                self.place("future", work(after=value))
+                with self.assertRaisesRegex(ValueError, f"{path}: 선행은 '- 선행: PLAN-NNNN, PLAN-NNNN'"):
+                    check_plans(self.root)
 
     def test_mentions_must_name_existing_items(self):
         self.place("future", FUTURE)
@@ -188,14 +269,26 @@ class PlansTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "docs/plans/future/notes.txt: docs/plans/에는"):
             check_plans(self.root)
 
-    def test_board_orders_by_folder_and_reports_progress_and_next_number(self):
-        self.place("completed", item("0003", verdict="중단 2026-01-09"), "0003-cache.md")
+    def test_board_groups_items_by_what_they_wait_for(self):
+        self.place("future", question("0002"), "0002-retries.md")
+        self.place("future", work("0004", after="PLAN-0002, PLAN-0005"), "0004-cache.md")
+        self.place("future", work("0012", checks=()), "0012-export.md")
         self.place("active", ACTIVE)
-        self.place("future", item("0012", checks=()), "0012-export.md")
+        self.place("completed", work("0003", verdict="중단 2026-01-09"), "0003-queue.md")
+        self.place("completed", question("0005", answer=SIGNED), "0005-limit.md")
+        self.place("completed", work("0006", approval=SIGNED, verdict="완료 2026-01-09", checks=(True,)), "0006-log.md")
         self.assertEqual(board(check_plans(self.root)), [
-            "future    PLAN-0012 저장소 선택",
-            "active    PLAN-0001 저장소 선택 (조건 1/2)",
-            "completed PLAN-0003 저장소 선택 (중단)",
+            "답을 기다리는 질문",
+            "  PLAN-0002 재시도 횟수 (막는 항목: PLAN-0004)",
+            "승인을 기다리는 작업",
+            "  PLAN-0004 저장소 선택 (선행 대기: PLAN-0002)",
+            "  PLAN-0012 저장소 선택",
+            "진행 중인 작업",
+            "  PLAN-0001 저장소 선택 (조건 1/2)",
+            "끝난 항목",
+            "  PLAN-0003 저장소 선택 (중단)",
+            "  PLAN-0005 재시도 횟수 (답변)",
+            "  PLAN-0006 저장소 선택 (완료)",
             "다음 번호: 0013",
         ])
         self.assertEqual(board([]), ["다음 번호: 0001"])

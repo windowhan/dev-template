@@ -101,6 +101,7 @@ class DocImpactTest(unittest.TestCase):
         for exemption in ("ci=테스트 정리", "product=  ", "product=TODO", "product"):
             with self.subTest(exemption=exemption), self.assertRaisesRegex(ValueError, "면제"):
                 self.check(exemption)
+        self.assertEqual(self.check("product=같은 값", "plan=계획 검사가 판정하는 사유")["waived"], 1)
 
     def test_last_commit_evidence_does_not_follow_later_edits(self):
         self.write("app.py", "value = int('1')\n")
@@ -165,6 +166,7 @@ class DocImpactTest(unittest.TestCase):
             ({"paths": [], "scope": "product", "owner": "docs/PRODUCT.md"}, "경로 패턴이 하나 이상"),
             ({"paths": ["apps/{name}/**", "tools/**"], "scope": "apps/{name}", "owner": "docs/APPS.md"}, "모든 경로 패턴"),
             ({"paths": ["apps/{name}/{name}/**"], "scope": "apps", "owner": "docs/APPS.md"}, "경로 패턴을 해석할 수 없습니다"),
+            ({"paths": ["src/**"], "scope": "plan", "owner": "docs/PLAN.md"}, "scope 이름 plan은 계획 검사"),
         )
         for rule, expected in cases:
             with self.subTest(rule=rule):

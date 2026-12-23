@@ -36,6 +36,14 @@ scopes = [
   { paths = ["**"], scope = "product", owner = "docs/product/REQUIREMENTS.md", structural = true },
 ]
 
+[plans]
+coverage = [
+  { paths = ["docs/plans/**", "docs/decisions/README.md"], plan = false },
+  { paths = ["ARCHITECTURE.md", "docs/product/**", "docs/decisions/**", ".omp/**"], plan = true },
+  { paths = ["**/*.md"], plan = false },
+  { paths = ["**"], plan = true },
+]
+
 [review]
 max_cost_usd = 1
 max_minutes = 10

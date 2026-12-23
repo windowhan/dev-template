@@ -20,6 +20,7 @@ SHAPE = {
     "manifests": [str],
     "scopes": [{"paths": [str], "scope?": str, "owner?": str, "structural?": bool}],
 }
+PLAN_SCOPE = "plan"
 ARCHITECTURE = Path("ARCHITECTURE.md")
 DECISIONS = Path("docs/decisions")
 FIELD = re.compile(r"\{(\w+)\}")
@@ -36,6 +37,8 @@ def scope_rules(policy: dict) -> list[Rule]:
             raise policy_error(where, "경로 패턴이 하나 이상 필요하고 scope와 owner는 함께 적어야 합니다")
         if any(fields - pattern.groupindex.keys() for pattern in patterns):
             raise policy_error(where, "scope와 owner의 {이름}은 모든 경로 패턴에 있어야 합니다")
+        if rule.get("scope") == PLAN_SCOPE:
+            raise policy_error(where, f"scope 이름 {PLAN_SCOPE}은 계획 검사의 면제 범위로 씁니다")
         rules.append((patterns, rule))
     return rules
 
@@ -137,7 +140,7 @@ def check_impact(
             else:
                 action = "새 ADR 승인" if scope == "adr" else "원문 갱신"
                 errors.append(f"{path}: {doc} {action} 필요 (면제 범위: {scope})")
-    unused = local.keys() - used
+    unused = local.keys() - used - {PLAN_SCOPE}
     if unused:
         errors.append("적용되지 않은 로컬 면제: " + ", ".join(sorted(unused)))
     if errors:

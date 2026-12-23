@@ -4,7 +4,7 @@ import unittest
 
 from ci import (
     check_ci_layout, check_comments, check_doc_impact, check_documentation, check_file_size,
-    check_markdown_links, review_docs,
+    check_markdown_links, check_plans, review_docs,
 )
 from ci.policy import load_policy, path_pattern
 
@@ -22,6 +22,7 @@ SECTIONS = {
     "file_size": check_file_size.SHAPE,
     "documentation": check_documentation.SHAPE,
     "doc_impact": check_doc_impact.SHAPE,
+    "plans": check_plans.SHAPE,
     "comments": check_comments.SHAPE,
     "ci_layout": check_ci_layout.SHAPE,
     "review": review_docs.SHAPE,

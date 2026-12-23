@@ -1,68 +1,14 @@
-import os
-from pathlib import Path
-import subprocess
-from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
-from ci.check_plans import board, check_plans
+from ci import check_plans as checker
 from ci.plan_items import PLANS
+from ci.tests.plan_fixtures import (
+    ACTIVE, ANSWERED, DONE, FUTURE, ITEM, REASON, SIGNED, STOPPED, PlanFixture, RepositoryFixture, check_plans,
+    question, work,
+)
 
 
-SIGNED = "2026-01-02 개발팀"
-REASON = "조회 테스트가 통과했다."
-REPLY = "A. 한 번만 다시 보낸다."
-
-
-def work(number="0001", *, approval="", verdict="", checks=(False,), after=""):
-    lines = [f"# PLAN-{number} 저장소 선택", "", "- 관련: REQ-001"]
-    lines += [f"- {key}: {value}" for key, value in (("승인", approval), ("판정", verdict), ("선행", after)) if value]
-    lines += ["", "## 목표", "", "오프라인 조회에 쓸 저장소를 고른다.", "", "## 완료 조건", ""]
-    lines += [f"- [{'x' if done else ' '}] 조건 {index}" for index, done in enumerate(checks, 1)]
-    if verdict:
-        lines += ["", "## 최종 판정", "", REASON]
-    return "\n".join(lines) + "\n"
-
-
-def question(number="0001", *, answer="", verdict="", reply=REPLY, after=""):
-    lines = [f"# PLAN-{number} 재시도 횟수", ""]
-    lines += [f"- {key}: {value}" for key, value in (("답변", answer), ("판정", verdict), ("선행", after)) if value]
-    lines += ["", "## 질문", "", "실패한 호출을 몇 번 다시 보내는가?", "", "## 선택지", ""]
-    lines += ["- A. 한 번: 비용이 적다. (권장)", "- B. 세 번: 성공률이 높다."]
-    if answer and reply:
-        lines += ["", "## 답", "", reply]
-    if verdict:
-        lines += ["", "## 최종 판정", "", REASON]
-    return "\n".join(lines) + "\n"
-
-
-FUTURE = work()
-ACTIVE = work(approval=SIGNED, checks=(True, False))
-DONE = work(approval=SIGNED, verdict="완료 2026-01-09", checks=(True, True))
-STOPPED = work(verdict="중단 2026-01-09")
-ANSWERED = question(answer=SIGNED)
-
-
-class PlansTest(unittest.TestCase):
-    def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.enterContext(patch("ci.check_markdown_links.walk_excludes", return_value=frozenset({".git"})))
-        self.write("docs/plans/AGENTS.md", "- Move items between folders.\n")
-        for stage in ("future", "active", "completed"):
-            self.write(f"docs/plans/{stage}/README.md", f"# {stage}\n")
-
-    def write(self, name: str, body: str) -> None:
-        path = self.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-
-    def place(self, stage: str, body: str, name: str = "0001-storage.md") -> Path:
-        path = PLANS / stage / name
-        self.write(str(path), body)
-        return path
-
+class PlansTest(PlanFixture):
     def assert_placements(self, cases) -> None:
         for stage, body, expected in cases:
             with self.subTest(stage=stage, expected=expected):
@@ -77,13 +23,14 @@ class PlansTest(unittest.TestCase):
     def test_each_folder_accepts_only_work_that_meets_its_conditions(self):
         self.assert_placements((
             ("future", FUTURE, None),
-            ("future", work(checks=()), None),
+            ("future", work(checks=(), scope=()), None),
             ("future", work(approval=SIGNED), "승인을 적은 항목은 active/로"),
             ("future", STOPPED, "판정을 적은 항목은 completed/로"),
             ("active", ACTIVE, None),
             ("active", FUTURE, "active/에는 '- 승인"),
             ("active", work(approval=SIGNED, checks=()), "조건'을 하나 이상"),
             ("active", work(approval=SIGNED, checks=(True, True)), "모두 충족했습니다"),
+            ("active", work(approval=SIGNED, scope=()), "'## 변경 범위'에 바꿀 경로를"),
             ("active", DONE, "판정을 적은 항목은 completed/로"),
             ("completed", DONE, None),
             ("completed", STOPPED, None),
@@ -177,34 +124,34 @@ class PlansTest(unittest.TestCase):
             check_plans(self.root)
 
     def test_number_follows_one_item_across_folders_and_history(self):
-        future, active, completed = (PLANS / stage / "0001-storage.md" for stage in ("future", "active", "completed"))
-        legacy = {PLANS / "TODO.md", PLANS / "future/q-01-storage.md", PLANS / "future/README.md"}
+        future, active, completed = (PLANS / stage / ITEM for stage in ("future", "active", "completed"))
+        legacy = {PLANS / "TODO.md": "", PLANS / "future/q-01-storage.md": "", PLANS / "future/README.md": ""}
         moves = (
-            (future, "active", ACTIVE, "0001-storage.md"),
-            (active, "future", FUTURE, "0001-storage.md"),
-            (active, "completed", DONE, "0001-storage.md"),
-            (future, "completed", STOPPED, "0001-storage.md"),
-            (future, "completed", ANSWERED, "0001-storage.md"),
-            (completed, "completed", DONE, "0001-storage.md"),
-            (future, "future", FUTURE, "0001-store-choice.md"),
+            (future, FUTURE, "active", ACTIVE, ITEM),
+            (active, ACTIVE, "future", FUTURE, ITEM),
+            (active, ACTIVE, "completed", DONE, ITEM),
+            (future, FUTURE, "completed", STOPPED, ITEM),
+            (future, question(), "completed", ANSWERED, ITEM),
+            (completed, DONE, "completed", DONE, ITEM),
+            (future, FUTURE, "future", FUTURE, "0001-store-choice.md"),
         )
-        for old, stage, body, name in moves:
+        for old, before, stage, body, name in moves:
             with self.subTest(old=old, stage=stage, name=name):
                 path = self.place(stage, body, name)
-                self.assertEqual(len(check_plans(self.root, {old, *legacy})), 1)
+                self.assertEqual(len(check_plans(self.root, legacy | {old: before})), 1)
                 (self.root / path).unlink()
 
         self.place("active", ACTIVE)
         copied = self.place("future", FUTURE)
         with self.assertRaisesRegex(ValueError, f"{copied}: PLAN-0001 번호가 {active}와 겹칩니다"):
-            check_plans(self.root, {future})
+            check_plans(self.root, {future: FUTURE})
         (self.root / copied).unlink()
         with self.assertRaisesRegex(ValueError, f"{active}: completed/에 있던 항목은 꺼낼 수 없습니다"):
-            check_plans(self.root, {completed})
+            check_plans(self.root, {completed: DONE})
         (self.root / active).unlink()
         self.place("active", work("0002", approval=SIGNED), "0002-storage-scaffold.md")
         with self.assertRaisesRegex(ValueError, f"{future}: PLAN-0001 항목이 사라졌습니다"):
-            check_plans(self.root, {future})
+            check_plans(self.root, {future: FUTURE})
 
     def test_item_cannot_proceed_while_a_predecessor_is_unfinished(self):
         asked = self.place("future", question("0002"), "0002-retries.md")
@@ -256,19 +203,6 @@ class PlansTest(unittest.TestCase):
         for number in ("0004", "0005"):
             self.assertNotIn(f"PLAN-{number}", message)
 
-    def test_git_repository_listing_skips_ignored_files_but_not_untracked_ones(self):
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-        self.enterContext(patch.dict(os.environ, env, clear=True))
-        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        self.write(".gitignore", ".DS_Store\n")
-        self.write("docs/plans/future/.DS_Store", "local")
-        self.place("future", FUTURE)
-        self.assertEqual(len(check_plans(self.root)), 1)
-        self.write("docs/plans/future/notes.txt", "local")
-        with self.assertRaisesRegex(ValueError, "docs/plans/future/notes.txt: docs/plans/에는"):
-            check_plans(self.root)
-
     def test_board_groups_items_by_what_they_wait_for(self):
         self.place("future", question("0002"), "0002-retries.md")
         self.place("future", work("0004", after="PLAN-0002, PLAN-0005"), "0004-cache.md")
@@ -277,7 +211,7 @@ class PlansTest(unittest.TestCase):
         self.place("completed", work("0003", verdict="중단 2026-01-09"), "0003-queue.md")
         self.place("completed", question("0005", answer=SIGNED), "0005-limit.md")
         self.place("completed", work("0006", approval=SIGNED, verdict="완료 2026-01-09", checks=(True,)), "0006-log.md")
-        self.assertEqual(board(check_plans(self.root)), [
+        self.assertEqual(checker.board(check_plans(self.root)), [
             "답을 기다리는 질문",
             "  PLAN-0002 재시도 횟수 (막는 항목: PLAN-0004)",
             "승인을 기다리는 작업",
@@ -291,7 +225,18 @@ class PlansTest(unittest.TestCase):
             "  PLAN-0006 저장소 선택 (완료)",
             "다음 번호: 0013",
         ])
-        self.assertEqual(board([]), ["다음 번호: 0001"])
+        self.assertEqual(checker.board([]), ["다음 번호: 0001"])
+
+
+class PlansInRepositoryTest(RepositoryFixture):
+    def test_listing_skips_ignored_files_but_not_untracked_ones(self):
+        self.write(".gitignore", ".DS_Store\n")
+        self.write("docs/plans/future/.DS_Store", "local")
+        self.place("future", FUTURE)
+        self.assertEqual(len(check_plans(self.root)), 1)
+        self.write("docs/plans/future/notes.txt", "local")
+        with self.assertRaisesRegex(ValueError, "docs/plans/future/notes.txt: docs/plans/에는"):
+            check_plans(self.root)
 
 
 if __name__ == "__main__":

@@ -125,16 +125,17 @@ class ChangeSet:
                 return _git(self.root, "cat-file", "blob", oid).decode(errors=errors)
         return None
 
-    def base_files(self, directory: Path) -> set[Path]:
-        return {path for path, _ in self._blobs(directory)}
+    def base_documents(self, directory: Path) -> dict[Path, str]:
+        return {
+            path: _git(self.root, "cat-file", "blob", oid).decode()
+            for path, oid in self._blobs(directory) if path.suffix == ".md"
+        }
 
     def previous_adrs(self) -> dict[Path, str]:
         directory = Path("docs/decisions")
-        return {
-            path: _git(self.root, "cat-file", "blob", oid).decode()
-            for path, oid in self._blobs(directory)
-            if path.suffix == ".md" and path != directory / "README.md"
-        }
+        documents = self.base_documents(directory)
+        documents.pop(directory / "README.md", None)
+        return documents
 
     def diff(self, path: Path) -> str:
         if self.base is None:

@@ -8,9 +8,11 @@ import re
 if __package__:
     from . import check_markdown_links as md
     from .change_set import project_files
+    from .policy import path_pattern
 else:
     import check_markdown_links as md
     from change_set import project_files
+    from policy import path_pattern
 
 
 PLANS = Path("docs/plans")
@@ -21,6 +23,11 @@ SIGNED = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}) \S.*")
 VERDICT = re.compile(r"(완료|중단) ([0-9]{4}-[0-9]{2}-[0-9]{2})")
 AFTER = re.compile(r"PLAN-([0-9]{4})")
 CONDITION = re.compile(r"- \[([ xX])\] (\S.*)")
+GLOB = re.compile(r"- `([^`]+)`(?: .*)?")
+SCOPES = {
+    False: ("변경 범위", "반영", "작업 항목은 바꿀 경로를 '## 변경 범위'에 적습니다"),
+    True: ("반영", "변경 범위", "질문 항목은 답을 옮겨 적을 경로를 '## 반영'에 적습니다"),
+}
 SIGNERS = (
     ("승인", "승인자", "질문 항목에는 '- 승인:' 줄을 쓰지 않습니다. 받은 답은 '- 답변:' 줄과 '## 답'에 적습니다"),
     ("답변", "답변자", "작업 항목에는 '- 답변:' 줄을 쓰지 않습니다. 승인은 '- 승인:' 줄에 적습니다"),
@@ -38,11 +45,24 @@ class Plan:
     judged: bool
     verdict: str
     after: tuple[str, ...]
+    scope: tuple[str, ...]
     sections: dict[str, tuple[str, ...]]
 
     @property
     def stage(self) -> str:
         return self.path.parent.name
+
+    @property
+    def stamp(self) -> str | None:
+        return self.answer if self.question else self.approval
+
+    @property
+    def decided(self) -> dict[str, tuple[str, ...]]:
+        names = ("질문", "선택지", "답", "반영") if self.question else ("목표", "완료 조건", "변경 범위")
+        return {
+            name: tuple(CONDITION.sub(r"- [ ] \2", line) for line in self.sections.get(name, ()))
+            for name in names
+        }
 
     @property
     def conditions(self) -> list[tuple[str, bool]]:
@@ -77,6 +97,16 @@ def _dated(pattern: re.Pattern[str], value: str, group: int) -> re.Match[str] | 
         return match if match and date.fromisoformat(match[group]).isoformat() == match[group] else None
     except ValueError:
         return None
+
+
+def _glob_problem(glob: str) -> str | None:
+    try:
+        pattern = path_pattern(glob)
+    except ValueError:
+        return "경로 패턴을 해석할 수 없습니다"
+    if any(pattern.fullmatch("/".join("\0" * depth)) for depth in range(1, 5)):
+        return "어느 경로에나 맞는 패턴은 쓸 수 없습니다. 바꿀 폴더나 파일을 적으세요"
+    return None
 
 
 def parse(path: Path, number: str, body: str) -> tuple[Plan, list[str]]:
@@ -125,9 +155,21 @@ def parse(path: Path, number: str, body: str) -> tuple[Plan, list[str]]:
     after = tuple(AFTER.findall(fields.get("선행", "")))
     if "선행" in fields and (not after or fields["선행"] != ", ".join(f"PLAN-{other}" for other in after)):
         problems.append("선행은 '- 선행: PLAN-NNNN, PLAN-NNNN' 형식으로 적습니다")
+    own, misplaced, hint = SCOPES[question]
+    if misplaced in sections:
+        problems.append(hint)
+    scope = []
+    for line in sections.get(own, ()):
+        entry = GLOB.fullmatch(line)
+        if not entry:
+            problems.append(f"'## {own}'에는 '- `경로 패턴`' 줄만 적습니다: {line}")
+        elif problem := _glob_problem(entry[1]):
+            problems.append(f"'## {own}'의 `{entry[1]}`: {problem}")
+        else:
+            scope.append(entry[1])
     plan = Plan(
         path, number, title[1] if title else "", question, fields.get("승인"), fields.get("답변"),
-        "판정" in fields, verdict[1] if verdict else "", after,
+        "판정" in fields, verdict[1] if verdict else "", after, tuple(scope),
         {name: tuple(lines) for name, lines in sections.items()},
     )
     return plan, problems
